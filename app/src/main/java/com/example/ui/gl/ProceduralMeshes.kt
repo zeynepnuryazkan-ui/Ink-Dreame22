@@ -191,8 +191,9 @@ private fun buildSmoothParametricClosed(
     for (r in 0 until stacks) {
         for (c in 0 until cols) {
             val cn = (c + 1) % cols
-            addFaceNorm(r, c, r + 1, c, r + 1, cn)
-            addFaceNorm(r, c, r + 1, cn, r, cn)
+            // Outward CCW winding when u increases downward (+Y -> -Y) and theta increases +X -> +Z
+            addFaceNorm(r, c, r + 1, cn, r + 1, c)
+            addFaceNorm(r, c, r, cn, r + 1, cn)
         }
     }
 
@@ -222,8 +223,8 @@ private fun buildSmoothParametricClosed(
     for (r in 0 until stacks) {
         for (c in 0 until cols) {
             val cn = (c + 1) % cols
-            pushIdx(r, c); pushIdx(r + 1, c); pushIdx(r + 1, cn)
-            pushIdx(r, c); pushIdx(r + 1, cn); pushIdx(r, cn)
+            pushIdx(r, c); pushIdx(r + 1, cn); pushIdx(r + 1, c)
+            pushIdx(r, c); pushIdx(r, cn); pushIdx(r + 1, cn)
         }
     }
     return out.toFloatArray()
@@ -583,15 +584,33 @@ private fun buildOpenCardigan(rings: Int, slices: Int): FloatArray {
         for (c in 0 until slices) {
             val s1 = c.toFloat() / slices
             val s2 = (c + 1).toFloat() / slices
-            // Outer shell
+            // Outer shell (CCW outward)
             val a = eval(u1, s1, 0.03f); val b = eval(u2, s1, 0.03f)
             val d = eval(u2, s2, 0.03f); val e = eval(u1, s2, 0.03f)
-            v.pushQuadFlat(a.x, a.y, a.z, b.x, b.y, b.z, d.x, d.y, d.z, e.x, e.y, e.z)
-            // Inner lining
+            v.pushQuadFlat(a.x, a.y, a.z, e.x, e.y, e.z, d.x, d.y, d.z, b.x, b.y, b.z)
+            // Inner lining (CCW inward toward body)
             val ai = eval(u1, s1, -0.02f); val bi = eval(u2, s1, -0.02f)
             val di = eval(u2, s2, -0.02f); val ei = eval(u1, s2, -0.02f)
-            v.pushQuadFlat(ei.x, ei.y, ei.z, di.x, di.y, di.z, bi.x, bi.y, bi.z, ai.x, ai.y, ai.z)
+            v.pushQuadFlat(ai.x, ai.y, ai.z, bi.x, bi.y, bi.z, di.x, di.y, di.z, ei.x, ei.y, ei.z)
         }
+        // Cap front vertical opening edges (s=0 and s=1) so cardigan looks thick & solid
+        val l0o = eval(u1, 0f, 0.03f); val l1o = eval(u2, 0f, 0.03f)
+        val l0i = eval(u1, 0f, -0.02f); val l1i = eval(u2, 0f, -0.02f)
+        v.pushQuadFlat(l0o.x, l0o.y, l0o.z, l1o.x, l1o.y, l1o.z, l1i.x, l1i.y, l1i.z, l0i.x, l0i.y, l0i.z)
+        val r0o = eval(u1, 1f, 0.03f); val r1o = eval(u2, 1f, 0.03f)
+        val r0i = eval(u1, 1f, -0.02f); val r1i = eval(u2, 1f, -0.02f)
+        v.pushQuadFlat(r0i.x, r0i.y, r0i.z, r1i.x, r1i.y, r1i.z, r1o.x, r1o.y, r1o.z, r0o.x, r0o.y, r0o.z)
+    }
+    // Cap top collar & bottom hem edges
+    for (c in 0 until slices) {
+        val s1 = c.toFloat() / slices
+        val s2 = (c + 1).toFloat() / slices
+        val t1o = eval(0f, s1, 0.03f); val t2o = eval(0f, s2, 0.03f)
+        val t1i = eval(0f, s1, -0.02f); val t2i = eval(0f, s2, -0.02f)
+        v.pushQuadFlat(t1o.x, t1o.y, t1o.z, t1i.x, t1i.y, t1i.z, t2i.x, t2i.y, t2i.z, t2o.x, t2o.y, t2o.z)
+        val b1o = eval(1f, s1, 0.03f); val b2o = eval(1f, s2, 0.03f)
+        val b1i = eval(1f, s1, -0.02f); val b2i = eval(1f, s2, -0.02f)
+        v.pushQuadFlat(b1o.x, b1o.y, b1o.z, b2o.x, b2o.y, b2o.z, b2i.x, b2i.y, b2i.z, b1i.x, b1i.y, b1i.z)
     }
     return v.toFloatArray()
 }
@@ -650,12 +669,12 @@ private fun buildSphere(stacks: Int, slices: Int): FloatArray {
             val n4x = sin(phi1) * cos(th2); val n4y = cos(phi1); val n4z = sin(phi1) * sin(th2)
 
             v.pushV(n1x * r, n1y * r, n1z * r, n1x, n1y, n1z)
-            v.pushV(n2x * r, n2y * r, n2z * r, n2x, n2y, n2z)
             v.pushV(n3x * r, n3y * r, n3z * r, n3x, n3y, n3z)
+            v.pushV(n2x * r, n2y * r, n2z * r, n2x, n2y, n2z)
 
             v.pushV(n1x * r, n1y * r, n1z * r, n1x, n1y, n1z)
-            v.pushV(n3x * r, n3y * r, n3z * r, n3x, n3y, n3z)
             v.pushV(n4x * r, n4y * r, n4z * r, n4x, n4y, n4z)
+            v.pushV(n3x * r, n3y * r, n3z * r, n3x, n3y, n3z)
         }
     }
     return v.toFloatArray()
@@ -805,11 +824,11 @@ private fun buildTorus(majorSegs: Int, minorSegs: Int, minorR: Float): FloatArra
             val p3 = vert(u2, w2)
             val p4 = vert(u1, w2)
             v.pushV(p1[0], p1[1], p1[2], p1[3], p1[4], p1[5])
+            v.pushV(p3[0], p3[1], p3[2], p3[3], p3[4], p3[5])
             v.pushV(p2[0], p2[1], p2[2], p2[3], p2[4], p2[5])
-            v.pushV(p3[0], p3[1], p3[2], p3[3], p3[4], p3[5])
             v.pushV(p1[0], p1[1], p1[2], p1[3], p1[4], p1[5])
-            v.pushV(p3[0], p3[1], p3[2], p3[3], p3[4], p3[5])
             v.pushV(p4[0], p4[1], p4[2], p4[3], p4[4], p4[5])
+            v.pushV(p3[0], p3[1], p3[2], p3[3], p3[4], p3[5])
         }
     }
     return v.toFloatArray()

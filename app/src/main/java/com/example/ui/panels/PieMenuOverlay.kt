@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DistrictVenue
+import com.example.data.model.FurnitureKind
 import com.example.data.model.PlacedFurniture
 import com.example.data.model.PlayerProfile
 import com.example.data.model.SimNpcState
@@ -76,6 +77,7 @@ fun SimsPieActionCard(
     profile: PlayerProfile,
     onDismiss: () -> Unit,
     onUseFurniture: (PlacedFurniture) -> Unit,
+    onUseFurnitureWithSpouse: (PlacedFurniture) -> Unit = {},
     onEditFurnitureInBuild: (PlacedFurniture) -> Unit,
     onStoreFurniture: (PlacedFurniture) -> Unit,
     onSimInteraction: (SimNpcState, SimInteraction) -> Unit,
@@ -141,6 +143,25 @@ fun SimsPieActionCard(
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(item.kind.actionLabel, style = MaterialTheme.typography.titleSmall)
+                    }
+
+                    if ((item.kind == FurnitureKind.BED || item.kind == FurnitureKind.SOFA) && profile.spouseName.isNotBlank()) {
+                        Button(
+                            onClick = { onUseFurnitureWithSpouse(item) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = RoseWedding),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("pie_use_furniture_spouse_button")
+                        ) {
+                            Icon(Icons.Rounded.Favorite, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                "${profile.spouseName} ile Birlikte ${if (item.kind == FurnitureKind.BED) "Uyu" else "Dinlen"}",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

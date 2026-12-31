@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-android-inkdream-ab7757ec-2d41-48b7-90cc-bdc65012bfed",
+      "database": "ai-studio-android-inkdream-cf500e3f-7c38-4638-b40c-7972f94b0a66",
       "rules": "firestore.rules"
     }
   ],

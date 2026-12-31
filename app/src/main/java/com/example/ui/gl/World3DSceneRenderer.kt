@@ -52,6 +52,7 @@ data class WorldRenderSnapshot(
     val isRunning: Boolean,
     val isSeated: Boolean,
     val isSleeping: Boolean,
+    val isBathing: Boolean = false,
     val simMood: SimMood,
     val simNpcs: List<SimNpcState>,
     val onlineOthers: List<PlayerPresence> = emptyList(),
@@ -315,7 +316,8 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 isTalking = false,
                 timeSec = snap.timeSec,
                 plumbobColorHex = snap.simMood.plumbobHex,
-                mood = snap.simMood
+                mood = snap.simMood,
+                isBathing = snap.isBathing
             )
         }
     }

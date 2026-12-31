@@ -1,6 +1,12 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -22,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -31,21 +38,40 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bathtub
+import androidx.compose.material.icons.rounded.Bed
+import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Business
+import androidx.compose.material.icons.rounded.Chair
+import androidx.compose.material.icons.rounded.ChildCare
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Gavel
-import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.LocalDining
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.RotateLeft
 import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Shower
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Wash
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,8 +81,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -64,8 +92,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.DistrictVenue
+import com.example.data.model.FurnitureKind
 import com.example.data.model.PlayerProfile
 import com.example.data.model.computeSimMood
 import com.example.data.model.computeWritingMoodBonus
@@ -116,6 +146,8 @@ fun GameWorldScreen(
     val isSprinting by viewModel.isSprinting.collectAsStateWithLifecycle()
     val isSeated by viewModel.isSeated.collectAsStateWithLifecycle()
     val isSleeping by viewModel.isSleeping.collectAsStateWithLifecycle()
+    val isBathing by viewModel.isBathing.collectAsStateWithLifecycle()
+    val activeHomeActivity by viewModel.activeHomeActivity.collectAsStateWithLifecycle()
     val activeActionLabel by viewModel.activeActionLabel.collectAsStateWithLifecycle()
 
     val cameraMode by viewModel.cameraMode.collectAsStateWithLifecycle()
@@ -188,6 +220,7 @@ fun GameWorldScreen(
         isRunning = isSprinting,
         isSeated = isSeated,
         isSleeping = isSleeping,
+        isBathing = isBathing,
         simMood = simMood,
         simNpcs = simNpcs,
         onlineOthers = onlinePlayers,
@@ -623,6 +656,7 @@ fun GameWorldScreen(
                     profile = profile,
                     onDismiss = viewModel::dismissTapTarget,
                     onUseFurniture = viewModel::useFurniture,
+                    onUseFurnitureWithSpouse = viewModel::useFurnitureWithSpouse,
                     onEditFurnitureInBuild = { item -> viewModel.enterBuildMode(item.id) },
                     onStoreFurniture = viewModel::storeFurnitureToInventory,
                     onSimInteraction = viewModel::interactWithNpc,
@@ -634,6 +668,46 @@ fun GameWorldScreen(
                         .align(Alignment.Center)
                         .padding(horizontal = 20.dp)
                 )
+            }
+
+            if (isSleeping) {
+                SleepNightAtmosphereOverlay(modifier = Modifier.fillMaxSize())
+            }
+
+            val currentActivity = activeHomeActivity
+            if (currentActivity != null) {
+                ActiveHomeActivityCard(
+                    activity = currentActivity,
+                    onCancel = viewModel::wakeUp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 112.dp)
+                )
+            } else if (isSleeping) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = 120.dp)
+                ) {
+                    Surface(
+                        onClick = viewModel::wakeUp,
+                        shape = RoundedCornerShape(50),
+                        color = Terracotta,
+                        border = BorderStroke(1.5.dp, BrassGold),
+                        shadowElevation = 8.dp,
+                        modifier = Modifier.testTag("wake_up_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Face, contentDescription = null, tint = ParchmentLight, modifier = Modifier.size(20.dp))
+                            Text("Uyan / Yataktan Kalk", style = MaterialTheme.typography.titleMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
 
             val pendingIncome by viewModel.pendingBulkIncome.collectAsStateWithLifecycle()
@@ -913,3 +987,181 @@ private fun VirtualJoystick(
         )
     }
 }
+
+@Composable
+private fun SleepNightAtmosphereOverlay(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "sleep_zzz")
+    val drift1 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+        label = "zzz1"
+    )
+    val drift2 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2400, delayMillis = 800, easing = LinearEasing), RepeatMode.Restart),
+        label = "zzz2"
+    )
+    val drift3 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2400, delayMillis = 1600, easing = LinearEasing), RepeatMode.Restart),
+        label = "zzz3"
+    )
+
+    Box(
+        modifier = modifier.background(
+            Brush.radialGradient(
+                colors = listOf(
+                    Color(0x0D0A1024),
+                    Color(0x450A1024),
+                    Color(0x66060916)
+                )
+            )
+        )
+    ) {
+        val particles = listOf(
+            Triple(drift1, -18f, 22),
+            Triple(drift2, 16f, 28),
+            Triple(drift3, -4f, 18)
+        )
+        particles.forEach { (p, xOff, fontSp) ->
+            Text(
+                text = "Z",
+                color = BrassGold,
+                fontSize = fontSp.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(x = (xOff + p * 18f).dp, y = (-50f - p * 95f).dp)
+                    .alpha((1f - p).coerceIn(0f, 1f) * 0.92f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActiveHomeActivityCard(
+    activity: ActiveHomeActivity,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val icon = when (activity.kind) {
+        FurnitureKind.BED -> Icons.Rounded.Bed
+        FurnitureKind.SHOWER -> Icons.Rounded.Shower
+        FurnitureKind.BATHTUB -> Icons.Rounded.Bathtub
+        FurnitureKind.STOVE -> Icons.Rounded.Restaurant
+        FurnitureKind.DINING_TABLE -> Icons.Rounded.LocalDining
+        FurnitureKind.FRIDGE -> Icons.Rounded.Kitchen
+        FurnitureKind.ESPRESSO -> Icons.Rounded.LocalCafe
+        FurnitureKind.TOILET -> Icons.Rounded.Wash
+        FurnitureKind.SOFA -> Icons.Rounded.Chair
+        FurnitureKind.TV_UNIT -> Icons.Rounded.Tv
+        FurnitureKind.BOOKCASE -> Icons.Rounded.MenuBook
+        FurnitureKind.EASEL -> Icons.Rounded.Brush
+        FurnitureKind.PIANO -> Icons.Rounded.MusicNote
+        FurnitureKind.CRIB -> Icons.Rounded.ChildCare
+        FurnitureKind.PLANT -> Icons.Rounded.Spa
+        else -> Icons.Rounded.AutoAwesome
+    }
+    val accentCol = when (activity.kind) {
+        FurnitureKind.BED -> BrassGold
+        FurnitureKind.SHOWER, FurnitureKind.BATHTUB, FurnitureKind.TOILET -> Color(0xFF6BC5D2)
+        FurnitureKind.STOVE, FurnitureKind.DINING_TABLE, FurnitureKind.FRIDGE -> Color(0xFFF0B865)
+        else -> Color(0xFF7FD18B)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = InkNavyDeep.copy(alpha = 0.94f),
+        border = BorderStroke(1.5.dp, accentCol.copy(alpha = 0.78f)),
+        shadowElevation = 14.dp,
+        modifier = modifier
+            .widthIn(max = 380.dp)
+            .fillMaxWidth()
+            .testTag("active_home_activity_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(accentCol.copy(alpha = 0.2f))
+                ) {
+                    Icon(icon, contentDescription = null, tint = accentCol, modifier = Modifier.size(22.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = activity.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ParchmentLight,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${activity.needLabel}: %${activity.currentValue}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = accentCol,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (activity.isSleepSpeedBoosted) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = BrassGold.copy(alpha = 0.2f)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Rounded.FastForward, contentDescription = null, tint = BrassGold, modifier = Modifier.size(12.dp))
+                                    Text("Hızlı Zaman", style = MaterialTheme.typography.labelSmall, color = BrassGold)
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = onCancel,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, accentCol.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ParchmentLight),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag(if (activity.kind == FurnitureKind.BED) "wake_up_button" else "cancel_activity_button")
+                ) {
+                    Icon(
+                        if (activity.kind == FurnitureKind.BED) Icons.Rounded.Face else Icons.Rounded.Close,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (activity.kind == FurnitureKind.BED) "Uyan" else "Kalk", fontWeight = FontWeight.Bold)
+                }
+            }
+            LinearProgressIndicator(
+                progress = { activity.progress },
+                color = accentCol,
+                trackColor = ParchmentLight.copy(alpha = 0.16f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+            )
+        }
+    }
+}
+

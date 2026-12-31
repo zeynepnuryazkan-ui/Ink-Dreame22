@@ -159,25 +159,57 @@ class Sim3DRenderer(
         timeSec: Float,
         plumbobColorHex: String? = null,
         mood: SimMood = SimMood.HAPPY,
-        isLaughing: Boolean = false
+        isLaughing: Boolean = false,
+        isBathing: Boolean = false
     ) {
         val skin = GlMath.parseHexToRgba(appearance.skinTone, 1f, 0xFFF6DFD2.toInt())
         val skinShadow = GlMath.shadeRgba(skin, 0.89f)
         val hair = GlMath.parseHexToRgba(appearance.hairColor, 1f, 0xFF4A1F23.toInt())
         val eye = GlMath.parseHexToRgba(appearance.eyeColor, 1f, 0xFF523E28.toInt())
-        val outerCol = GlMath.parseHexToRgba(appearance.outfitColor, 1f, 0xFF3B3E31.toInt())
+        val pajamaTopCol = floatArrayOf(0.76f, 0.84f, 0.91f, 1f)
+        val pajamaBotCol = floatArrayOf(0.37f, 0.46f, 0.56f, 1f)
+        val towelCol = floatArrayOf(0.95f, 0.93f, 0.90f, 1f)
+        val baseOuterCol = GlMath.parseHexToRgba(appearance.outfitColor, 1f, 0xFF3B3E31.toInt())
+        val outerCol = when {
+            isBathing -> towelCol
+            isSleeping -> pajamaTopCol
+            else -> baseOuterCol
+        }
         val outerDark = GlMath.shadeRgba(outerCol, 0.78f)
         val outerLight = GlMath.shadeRgba(outerCol, 1.15f)
-        val topCol = GlMath.parseHexToRgba(appearance.topColor, 1f, 0xFFEAE5DD.toInt())
-        val bottomCol = GlMath.parseHexToRgba(appearance.bottomColor, 1f, 0xFF2A3648.toInt())
+        val topCol = when {
+            isBathing -> towelCol
+            isSleeping -> pajamaTopCol
+            else -> GlMath.parseHexToRgba(appearance.topColor, 1f, 0xFFEAE5DD.toInt())
+        }
+        val bottomCol = when {
+            isBathing -> towelCol
+            isSleeping -> pajamaBotCol
+            else -> GlMath.parseHexToRgba(appearance.bottomColor, 1f, 0xFF2A3648.toInt())
+        }
         val bottomDark = GlMath.shadeRgba(bottomCol, 0.82f)
 
-        val resolvedTop = resolveTopStyle(appearance)
-        val bottomEnum = BottomStyle.entries.firstOrNull { it.name == appearance.bottomStyle } ?: BottomStyle.WIDE_JEANS
-        val shoeEnum = ShoeStyle.entries.firstOrNull { it.name == appearance.shoeStyle } ?: ShoeStyle.PLATFORM_SNEAKER
+        val resolvedTop = when {
+            isBathing -> TopStyle.CROP_TOP
+            isSleeping -> TopStyle.SWEATER
+            else -> resolveTopStyle(appearance)
+        }
+        val bottomEnum = when {
+            isBathing -> BottomStyle.MINI_SKIRT
+            isSleeping -> BottomStyle.WIDE_JEANS
+            else -> BottomStyle.entries.firstOrNull { it.name == appearance.bottomStyle } ?: BottomStyle.WIDE_JEANS
+        }
+        val shoeEnum = if (isSleeping || isBathing) ShoeStyle.LOAFER else {
+            ShoeStyle.entries.firstOrNull { it.name == appearance.shoeStyle } ?: ShoeStyle.PLATFORM_SNEAKER
+        }
+        val effectiveAppearance = if (isSleeping || isBathing) {
+            appearance.copy(glassesOn = false, bagStyle = BagStyle.NONE.name)
+        } else appearance
         val ringEnum = RingAccessory.entries.firstOrNull { it.name == appearance.ringAccessory } ?: RingAccessory.NONE
-        val bagEnum = BagStyle.entries.firstOrNull { it.name == appearance.bagStyle } ?: BagStyle.NONE
-        val neckEnum = NecklaceStyle.entries.firstOrNull { it.name == appearance.necklaceStyle } ?: NecklaceStyle.NONE
+        val bagEnum = BagStyle.entries.firstOrNull { it.name == effectiveAppearance.bagStyle } ?: BagStyle.NONE
+        val neckEnum = if (isBathing || isSleeping) NecklaceStyle.NONE else {
+            NecklaceStyle.entries.firstOrNull { it.name == appearance.necklaceStyle } ?: NecklaceStyle.NONE
+        }
 
         val isFem = appearance.genderFrame == "FEMININE"
         val isMasc = appearance.genderFrame == "MASCULINE"
@@ -221,8 +253,10 @@ class Sim3DRenderer(
         // --- ROOT TRANSFORM ---
         Matrix.setIdentityM(rootMat, 0)
         if (isSleeping) {
-            Matrix.translateM(rootMat, 0, x, y + 0.42f, z)
+            // Lie flat on top of bed duvet (~0.55m) with head aligned squarely onto the pillows (-Z)
+            Matrix.translateM(rootMat, 0, x, y + 0.62f, z)
             Matrix.rotateM(rootMat, 0, facingDeg, 0f, 1f, 0f)
+            Matrix.translateM(rootMat, 0, 0f, 0f, 0.96f)
             Matrix.rotateM(rootMat, 0, -90f, 1f, 0f, 0f)
         } else {
             val seatDrop = if (isSeated) -0.40f * legLen else 0f
@@ -286,8 +320,9 @@ class Sim3DRenderer(
         val anklePitchL = if (!isSeated && isActiveWalk) (-legSwingL * 0.28f).coerceIn(-16f, 16f) else 0f
         val anklePitchR = if (!isSeated && isActiveWalk) (-legSwingR * 0.28f).coerceIn(-16f, 16f) else 0f
 
-        drawLeg(vpMatrix, -hipSpacing, legSwingL, kneeBendL, anklePitchL, thighLen, shinLen, build, bottomCol, bottomEnum, shoeEnum, skin)
-        drawLeg(vpMatrix, hipSpacing, legSwingR, kneeBendR, anklePitchR, thighLen, shinLen, build, bottomCol, bottomEnum, shoeEnum, skin)
+        val footShoeCol = if (isSleeping || isBathing) skin else null
+        drawLeg(vpMatrix, -hipSpacing, legSwingL, kneeBendL, anklePitchL, thighLen, shinLen, build, bottomCol, bottomEnum, shoeEnum, skin, footShoeCol)
+        drawLeg(vpMatrix, hipSpacing, legSwingR, kneeBendR, anklePitchR, thighLen, shinLen, build, bottomCol, bottomEnum, shoeEnum, skin, footShoeCol)
 
         // Optional Pleated Skirt / Dress skirt draping from pelvis
         if (showSkirt) {
@@ -322,22 +357,16 @@ class Sim3DRenderer(
 
         // Skin collarbones, shoulders & midriff base (natural anatomy beneath layered garments)
         if (isMidriff) {
-            // Bare waist/midriff section (y = 0.00..0.22)
+            // Single continuous anatomical skin torso so waist, ribs, chest & collarbones have zero seams
             copyMat(partMat, spineMat)
-            Matrix.translateM(partMat, 0, 0f, 0.115f + breath * 0.2f, 0f)
-            Matrix.scaleM(partMat, 0, waistW, 0.22f, 0.19f * build)
-            shader.drawMesh(meshes.sculptedPelvis, vpMatrix, partMat, skin, specular = 0.14f, skinSubsurface = 0.34f, rimStrength = 0.14f)
+            Matrix.translateM(partMat, 0, 0f, 0.235f + breath * 0.5f, 0f)
+            Matrix.scaleM(partMat, 0, chestW, 0.49f, chestD)
+            shader.drawMesh(torsoMesh, vpMatrix, partMat, skin, specular = 0.14f, skinSubsurface = 0.34f, rimStrength = 0.14f)
 
-            // Exposed decollete/upper chest above sweetheart crop top
+            // Fitted sweetheart crop top wrapping cleanly around bust & upper ribs
             copyMat(partMat, spineMat)
-            Matrix.translateM(partMat, 0, 0f, 0.375f + breath * 0.6f, 0f)
-            Matrix.scaleM(partMat, 0, chestW * 0.94f, 0.14f, chestD * 0.90f)
-            shader.drawMesh(torsoMesh, vpMatrix, partMat, skin, specular = 0.15f, skinSubsurface = 0.34f, rimStrength = 0.14f)
-
-            // Fitted sweetheart crop top spanning chest & upper waist (y = 0.18..0.38)
-            copyMat(partMat, spineMat)
-            Matrix.translateM(partMat, 0, 0f, 0.275f + breath * 0.8f, 0.006f)
-            Matrix.scaleM(partMat, 0, chestW * 0.92f, 0.205f, chestD * 1.04f)
+            Matrix.translateM(partMat, 0, 0f, 0.290f + breath * 0.6f, 0.003f)
+            Matrix.scaleM(partMat, 0, chestW * 1.045f, 0.205f, chestD * 1.095f)
             shader.drawMesh(torsoMesh, vpMatrix, partMat, topCol, specular = 0.12f)
         } else {
             val baseGarmentCol = if (resolvedTop == TopStyle.BLAZER || resolvedTop == TopStyle.VEST) topCol else outerCol
@@ -446,7 +475,7 @@ class Sim3DRenderer(
         headRenderer.drawHeadAndHair(
             vpMatrix = vpMatrix,
             headMat = headMat,
-            appearance = appearance,
+            appearance = effectiveAppearance,
             skin = skin,
             skinShadow = skinShadow,
             hair = hair,
@@ -463,10 +492,31 @@ class Sim3DRenderer(
             motionSway = motionSway
         )
 
+        // Subtle floating translucent steam puffs around Sim when showering / bathing
+        if (isBathing) {
+            android.opengl.GLES20.glEnable(android.opengl.GLES20.GL_BLEND)
+            android.opengl.GLES20.glBlendFunc(android.opengl.GLES20.GL_SRC_ALPHA, android.opengl.GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            val steamCol = floatArrayOf(0.95f, 0.97f, 0.99f, 0.44f)
+            for (i in 0..5) {
+                val ph = (timeSec * 0.9f + i * 0.72f) % 1.4f
+                val ang = i * 1.05f + timeSec * 0.6f
+                val r = 0.28f + (i % 2) * 0.14f
+                val sx = x + cos(ang) * r
+                val sz = z + sin(ang) * r
+                val sy = y + 0.55f + ph * 0.85f
+                val puff = (0.16f + ph * 0.14f) * (1f - (ph / 1.8f))
+                Matrix.setIdentityM(partMat, 0)
+                Matrix.translateM(partMat, 0, sx, sy, sz)
+                Matrix.scaleM(partMat, 0, puff, puff * 0.85f, puff)
+                shader.drawMesh(meshes.sphere, vpMatrix, partMat, steamCol, specular = 0.1f, emission = 0.28f)
+            }
+            android.opengl.GLES20.glDisable(android.opengl.GLES20.GL_BLEND)
+        }
+
         // --- FLOATING 3D SIMS PLUMBOB ---
         if (!plumbobColorHex.isNullOrBlank()) {
             val plumbobCol = GlMath.parseHexToRgba(plumbobColorHex, 0.92f, 0xFF56C24A.toInt())
-            val floatY = (1.88f + 0.10f * legLen) * hScale + sin(timeSec * 3.0f) * 0.045f
+            val floatY = if (isSleeping) 1.32f else (1.88f + 0.10f * legLen) * hScale + sin(timeSec * 3.0f) * 0.045f
             Matrix.setIdentityM(partMat, 0)
             Matrix.translateM(partMat, 0, x, y + floatY, z)
             Matrix.rotateM(partMat, 0, timeSec * 72f, 0f, 1f, 0f)
@@ -498,14 +548,14 @@ class Sim3DRenderer(
             TopStyle.CARDIGAN_LAYER -> {
                 // Chunky open knit cardigan draped around back, shoulders & sides leaving crop top visible in front
                 copyMat(partMat, spineMat)
-                Matrix.translateM(partMat, 0, 0f, 0.22f + breath * 0.5f, -0.012f)
-                Matrix.scaleM(partMat, 0, chestW * 1.12f, 0.44f, chestD * 1.12f)
+                Matrix.translateM(partMat, 0, 0f, 0.225f + breath * 0.5f, -0.014f)
+                Matrix.scaleM(partMat, 0, chestW * 1.16f, 0.44f, chestD * 1.18f)
                 shader.drawMesh(meshes.openCardigan, vpMatrix, partMat, outerCol, specular = 0.09f)
             }
             TopStyle.TRENCH -> {
                 copyMat(partMat, pelvisMat)
                 Matrix.translateM(partMat, 0, 0f, -0.08f, 0f)
-                Matrix.scaleM(partMat, 0, hipW * 1.08f, 0.36f, 0.24f * build)
+                Matrix.scaleM(partMat, 0, hipW * 1.12f, 0.36f, 0.25f * build)
                 shader.drawMesh(meshes.openCardigan, vpMatrix, partMat, outerDark, specular = 0.14f)
                 for (side in floatArrayOf(-1f, 1f)) {
                     copyMat(partMat, spineMat)
@@ -517,8 +567,8 @@ class Sim3DRenderer(
             }
             TopStyle.BLAZER -> {
                 copyMat(partMat, spineMat)
-                Matrix.translateM(partMat, 0, 0f, 0.22f + breath * 0.5f, -0.008f)
-                Matrix.scaleM(partMat, 0, chestW * 1.08f, 0.44f, chestD * 1.08f)
+                Matrix.translateM(partMat, 0, 0f, 0.225f + breath * 0.5f, -0.010f)
+                Matrix.scaleM(partMat, 0, chestW * 1.14f, 0.44f, chestD * 1.16f)
                 shader.drawMesh(meshes.openCardigan, vpMatrix, partMat, outerCol, specular = 0.16f)
                 for (side in floatArrayOf(-1f, 1f)) {
                     copyMat(partMat, spineMat)
@@ -656,7 +706,8 @@ class Sim3DRenderer(
         bottomCol: FloatArray,
         bottomStyle: BottomStyle,
         shoeStyle: ShoeStyle,
-        skin: FloatArray
+        skin: FloatArray,
+        barefootOverrideCol: FloatArray? = null
     ) {
         val isWidePant = bottomStyle == BottomStyle.WIDE_JEANS
         val isSkirt = bottomStyle == BottomStyle.MINI_SKIRT || bottomStyle == BottomStyle.MIDI_SKIRT
@@ -699,15 +750,15 @@ class Sim3DRenderer(
         Matrix.translateM(endJointMat, 0, midJointMat, 0, 0f, -shinLen, 0f)
         Matrix.rotateM(endJointMat, 0, anklePitchDeg, 1f, 0f, 0f)
 
-        // Footwear
-        val shoeUpper = when (shoeStyle) {
+        // Footwear (barefoot when sleeping or bathing)
+        val shoeUpper = barefootOverrideCol ?: when (shoeStyle) {
             ShoeStyle.PLATFORM_SNEAKER -> darkShoeCol
             ShoeStyle.SNEAKER -> whiteCol
             ShoeStyle.BOOTS -> brownBootCol
             ShoeStyle.LOAFER -> darkShoeCol
         }
-        val shoeH = if (shoeStyle == ShoeStyle.BOOTS) 0.12f else 0.068f
-        if (shoeStyle == ShoeStyle.BOOTS) {
+        val shoeH = if (barefootOverrideCol != null) 0.056f else if (shoeStyle == ShoeStyle.BOOTS) 0.12f else 0.068f
+        if (barefootOverrideCol == null && shoeStyle == ShoeStyle.BOOTS) {
             copyMat(partMat, endJointMat)
             Matrix.translateM(partMat, 0, 0f, 0.045f, 0f)
             Matrix.scaleM(partMat, 0, 0.108f * build, 0.13f, 0.108f * build)
@@ -716,10 +767,10 @@ class Sim3DRenderer(
         copyMat(partMat, endJointMat)
         Matrix.translateM(partMat, 0, 0f, -0.028f, 0.042f)
         Matrix.scaleM(partMat, 0, 0.108f * build, shoeH, 0.215f)
-        shader.drawMesh(meshes.sculptedShoe, vpMatrix, partMat, shoeUpper, specular = 0.28f)
+        shader.drawMesh(meshes.sculptedShoe, vpMatrix, partMat, shoeUpper, specular = if (barefootOverrideCol != null) 0.14f else 0.28f, skinSubsurface = if (barefootOverrideCol != null) 0.32f else 0f)
 
         // White platform/sneaker sole & cream rubber toe cap
-        if (shoeStyle == ShoeStyle.PLATFORM_SNEAKER || shoeStyle == ShoeStyle.SNEAKER) {
+        if (barefootOverrideCol == null && (shoeStyle == ShoeStyle.PLATFORM_SNEAKER || shoeStyle == ShoeStyle.SNEAKER)) {
             val soleH = if (shoeStyle == ShoeStyle.PLATFORM_SNEAKER) 0.030f else 0.020f
             copyMat(partMat, endJointMat)
             Matrix.translateM(partMat, 0, 0f, -0.056f, 0.044f)

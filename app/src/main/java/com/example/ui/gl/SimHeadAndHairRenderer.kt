@@ -72,36 +72,27 @@ internal class SimHeadAndHairRenderer(
         val craniumD = 0.184f
 
         // Sculpted main head mesh with subsurface skin wrap lighting
+        val headWidthMod = when (jawShape) {
+            JawShape.HEART -> 0.96f
+            JawShape.SQUARE -> 1.04f
+            JawShape.ROUND -> 1.05f
+            JawShape.DIAMOND -> 0.98f
+            JawShape.OVAL -> 1.0f
+        }
         copyMat(partMat, headMat)
-        Matrix.scaleM(partMat, 0, craniumW, craniumH, craniumD)
+        Matrix.scaleM(partMat, 0, craniumW * headWidthMod, craniumH, craniumD)
         shader.drawMesh(meshes.sculptedHead, vpMatrix, partMat, skin, specular = 0.14f, skinSubsurface = 0.34f, rimStrength = 0.16f)
 
-        // Sculpted jawline & chin contour
-        copyMat(partMat, headMat)
-        Matrix.translateM(partMat, 0, 0f, -0.058f, 0.014f)
-        val jawW = (if (isMasc) 0.132f else 0.118f) * faceR * jawScaleX
-        val jawH = when (jawShape) {
-            JawShape.SQUARE -> 0.095f
-            JawShape.HEART -> 0.092f
-            else -> 0.088f
-        }
-        val jawD = if (jawShape == JawShape.HEART || jawShape == JawShape.DIAMOND) 0.138f else 0.130f
-        Matrix.scaleM(partMat, 0, jawW, jawH, jawD)
-        shader.drawMesh(
-            if (jawShape == JawShape.SQUARE) meshes.capsule else meshes.sculptedJaw,
-            vpMatrix, partMat, skin, specular = 0.12f, skinSubsurface = 0.32f, rimStrength = 0.14f
-        )
-
-        // Sculpted cheekbones (zygomatic highlight)
-        if (cheekProm > 0.96f || !isMasc) {
-            val cheekStrength = ((cheekProm - 0.85f) / 0.40f).coerceIn(0.15f, 1.0f)
-            val cheekTint = blendRgba(skin, floatArrayOf(0.95f, 0.56f, 0.52f, 1f), 0.12f * cheekStrength)
-            for (side in floatArrayOf(-1f, 1f)) {
-                copyMat(partMat, headMat)
-                Matrix.translateM(partMat, 0, side * 0.044f * faceR, -0.008f, 0.068f)
-                Matrix.scaleM(partMat, 0, 0.036f * cheekProm, 0.024f, 0.026f * cheekProm)
-                shader.drawMesh(meshes.sphere, vpMatrix, partMat, cheekTint, specular = 0.18f, skinSubsurface = 0.30f)
-            }
+        // Add subtle squared mandible contour only when SQUARE jaw is selected
+        if (jawShape == JawShape.SQUARE) {
+            copyMat(partMat, headMat)
+            Matrix.translateM(partMat, 0, 0f, -0.056f, 0.006f)
+            val jawW = (if (isMasc) 0.130f else 0.116f) * faceR * jawScaleX
+            Matrix.scaleM(partMat, 0, jawW, 0.088f, 0.122f)
+            shader.drawMesh(
+                meshes.capsule,
+                vpMatrix, partMat, skin, specular = 0.12f, skinSubsurface = 0.32f, rimStrength = 0.14f
+            )
         }
 
         // Skin details: Blush contour, Freckles across nose/cheeks, Beauty mark
@@ -220,9 +211,9 @@ internal class SimHeadAndHairRenderer(
             val blushCol = blendRgba(skin, roseTint, blushStrength)
             for (side in floatArrayOf(-1f, 1f)) {
                 copyMat(partMat, headMat)
-                Matrix.translateM(partMat, 0, side * 0.045f * faceR, -0.015f, 0.068f)
-                Matrix.scaleM(partMat, 0, 0.030f, 0.016f, 0.014f)
-                shader.drawMesh(meshes.sphere, vpMatrix, partMat, blushCol, specular = 0.06f, skinSubsurface = 0.24f)
+                Matrix.translateM(partMat, 0, side * 0.043f * faceR, -0.013f, 0.066f)
+                Matrix.scaleM(partMat, 0, 0.032f, 0.018f, 0.016f)
+                shader.drawMesh(meshes.sphere, vpMatrix, partMat, blushCol, specular = 0.08f, skinSubsurface = 0.28f)
             }
         }
         if (detail == SkinDetail.FRECKLES) {

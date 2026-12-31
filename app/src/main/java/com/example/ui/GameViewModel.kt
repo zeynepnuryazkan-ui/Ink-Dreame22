@@ -173,12 +173,37 @@ enum class SimInteraction(val label: String) {
     HAVE_CHILD("Çocuk Sahibi Ol")
 }
 
+data class ActiveHomeActivity(
+    val furnitureId: String,
+    val kind: FurnitureKind,
+    val title: String,
+    val needLabel: String,
+    val needField: String,
+    val secondaryNeedField: String? = null,
+    val elapsedSec: Float = 0f,
+    val durationSec: Float = 4f,
+    val startValue: Int = 50,
+    val targetValue: Int = 100,
+    val currentValue: Int = 50,
+    val secondaryStartValue: Int = 0,
+    val secondaryTargetValue: Int = 0,
+    val withSpouseName: String = "",
+    val followUpDiningId: String? = null,
+    val isEatingServedMeal: Boolean = false,
+    val isSleepSpeedBoosted: Boolean = false
+) {
+    val progress: Float
+        get() = if (durationSec <= 0f) 1f else (elapsedSec / durationSec).coerceIn(0f, 1f)
+}
+
 class GameViewModel(
     private val repository: LocalInkDreamsRepository,
     val currentUserId: String,
     private val cloudRepository: CloudMultiplayerRepository? = null,
     private val lanManager: LanMultiplayerManager? = null
 ) : ViewModel() {
+
+    private val TAG = "GameViewModel"
 
     val isCloudConnected: Boolean
         get() = cloudRepository != null
@@ -373,6 +398,12 @@ class GameViewModel(
     private val _isSleeping = MutableStateFlow(false)
     val isSleeping = _isSleeping.asStateFlow()
 
+    private val _isBathing = MutableStateFlow(false)
+    val isBathing = _isBathing.asStateFlow()
+
+    private val _activeHomeActivity = MutableStateFlow<ActiveHomeActivity?>(null)
+    val activeHomeActivity = _activeHomeActivity.asStateFlow()
+
     private val _activeActionLabel = MutableStateFlow<String?>(null)
     val activeActionLabel = _activeActionLabel.asStateFlow()
 
@@ -541,10 +572,14 @@ class GameViewModel(
     private var walkTarget: Pair<Float, Float>? = null
     private var pendingSubWaypoint: Pair<Float, Float>? = null
     private var pendingFurnitureUse: PlacedFurniture? = null
+    private var pendingFurnitureWithSpouse: Boolean = false
     private var pendingSimInteract: Pair<SimNpcState, SimInteraction>? = null
     private var pendingVenueInteract: DistrictVenue? = null
     private var playerStuckTimer = 0f
     private var publishingTickAccum = 0f
+    private var savedSpeedBeforeSleep: SimSpeed? = null
+    private var activeSpouseRestTarget: Pair<Float, Float>? = null
+    private var activityDbSyncAccum = 0f
     private var lastPositionSynced = false
     private var spouseWealthHydrated = false
     private var needsTickCounter = 0
@@ -686,9 +721,12 @@ class GameViewModel(
                 val simDt = rawDt * speedMul
                 _worldTime.value += rawDt
 
-                if (actionResetMs > 0L && now >= actionResetMs) {
+                stepActiveHomeActivity(rawDt)
+
+                if (actionResetMs > 0L && now >= actionResetMs && _activeHomeActivity.value == null) {
                     actionResetMs = 0L
                     _isSleeping.value = false
+                    _isBathing.value = false
                     _activeActionLabel.value = null
                     if (_activePanel.value != ActivePanel.WRITING_DESK) {
                         _isSeated.value = false
@@ -804,9 +842,13 @@ class GameViewModel(
                     _vehiclePrompt.value = null
                     _isMoving.value = false
                     stepPlayerVehicle(riding, rawDt, now)
-                } else if (!_isSeated.value && !_isSleeping.value && !_isBuildMode.value) {
+                } else if (!_isBuildMode.value) {
                     val joyMag = hypot(joystickX, joystickY)
-                    val target = walkTarget
+                    if (joyMag >= 0.08f && (_isSleeping.value || _isSeated.value || _isBathing.value || _activeHomeActivity.value != null)) {
+                        cancelActiveActivity(silent = true)
+                    }
+                    if (!_isSeated.value && !_isSleeping.value && !_isBathing.value) {
+                        val target = walkTarget
                     var worldMx = 0f
                     var worldMz = 0f
                     var usingAutoWalk = false
@@ -849,8 +891,10 @@ class GameViewModel(
                             } else {
                                 walkTarget = null
                                 pendingFurnitureUse?.let { item ->
+                                    val withSp = pendingFurnitureWithSpouse
                                     pendingFurnitureUse = null
-                                    executeFurnitureEffect(item)
+                                    pendingFurnitureWithSpouse = false
+                                    executeFurnitureEffect(item, withSpouse = withSp)
                                 }
                                 pendingSimInteract?.let { (sim, act) ->
                                     pendingSimInteract = null
@@ -906,6 +950,7 @@ class GameViewModel(
                         _isMoving.value = true
                     } else {
                         _isMoving.value = false
+                    }
                     }
                     updateVehicleProximityPrompt()
                 } else {
@@ -1171,6 +1216,11 @@ class GameViewModel(
             } else Triple(1.5f, 2.0f, RoutineActivity.PLAY)
         }
         if (sim.role == SimRole.SPOUSE) {
+            val pairedTarget = activeSpouseRestTarget
+            if (pairedTarget != null) {
+                val act = if (_isSleeping.value) RoutineActivity.SLEEP else RoutineActivity.HOME_RELAX
+                return Triple(pairedTarget.first, pairedTarget.second, act)
+            }
             val bed = homeFurniture.value.firstOrNull { it.kind == FurnitureKind.BED }
             val (bedX, bedZ) = bed?.let {
                 val (bx, bz) = homeGridToWorld(it.gridX, it.gridZ)
@@ -1736,19 +1786,33 @@ class GameViewModel(
     // --- Interactive Sims 4 Furniture, Venues, Career & Inventory ---
 
     fun useFurniture(item: PlacedFurniture) {
+        useFurnitureInternal(item, withSpouse = false)
+    }
+
+    fun useFurnitureWithSpouse(item: PlacedFurniture) {
+        useFurnitureInternal(item, withSpouse = true)
+    }
+
+    private fun useFurnitureInternal(item: PlacedFurniture, withSpouse: Boolean) {
         _worldTapTarget.value = null
+        cancelActiveActivity(silent = true)
         val (standX, standZ) = furnitureFrontSpot(item)
         val dist = hypot(_playerX.value - standX, _playerZ.value - standZ)
         if (dist > 2.2f) {
             pendingFurnitureUse = item
+            pendingFurnitureWithSpouse = withSpouse
             setPlayerWalkDestination(standX, standZ)
             _activeActionLabel.value = "${item.kind.label} yanına gidiliyor"
         } else {
-            executeFurnitureEffect(item)
+            executeFurnitureEffect(item, withSpouse = withSpouse)
         }
     }
 
-    private fun executeFurnitureEffect(item: PlacedFurniture) {
+    private fun executeFurnitureEffect(
+        item: PlacedFurniture,
+        withSpouse: Boolean = false,
+        eatingServedMeal: Boolean = false
+    ) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
         if (item.kind == FurnitureKind.DESK) {
             openWritingDesk(VenueId.STUDIO, null)
@@ -1756,109 +1820,475 @@ class GameViewModel(
         }
         val (fx, fz) = homeGridToWorld(item.gridX, item.gridZ)
         val (standX, standZ) = furnitureFrontSpot(item)
-        val enterCenter = item.kind in setOf(
-            FurnitureKind.BED,
-            FurnitureKind.SOFA,
-            FurnitureKind.DINING_TABLE,
-            FurnitureKind.BATHTUB,
-            FurnitureKind.SHOWER,
-            FurnitureKind.RUG
-        )
-        if (enterCenter) {
-            _playerX.value = fx
-            _playerZ.value = fz
-        } else {
-            _playerX.value = standX
-            _playerZ.value = standZ
-            _playerFacing.value = atan2(fx - standX, fz - standZ)
-        }
-        _activeActionLabel.value = item.kind.actionLabel
-        actionResetMs = System.currentTimeMillis() + 2600L
+        val rotRad = (item.rotationQuarter * (PI / 2.0)).toFloat()
+        val cosR = kotlin.math.cos(rotRad)
+        val sinR = kotlin.math.sin(rotRad)
+        val hasSpouse = withSpouse && profile.spouseName.isNotBlank()
+        val spouseLabel = if (hasSpouse) profile.spouseName else ""
 
-        viewModelScope.launch {
-            when (item.kind) {
-                FurnitureKind.BED -> {
-                    _isSleeping.value = true
-                    repository.updateProfileFields(currentUserId, mapOf("energy" to (profile.energy + 50).coerceAtMost(100)))
-                    showToast("Mışıl mışıl uyudun! +50 Enerji", "#4F6F61")
+        _isSleeping.value = false
+        _isBathing.value = false
+        _isSeated.value = false
+        activeSpouseRestTarget = null
+        activityDbSyncAccum = 0f
+        actionResetMs = 0L
+
+        when (item.kind) {
+            FurnitureKind.BED -> {
+                val playerOffsetX = if (hasSpouse) -0.30f else 0f
+                _playerX.value = fx + playerOffsetX * cosR
+                _playerZ.value = fz - playerOffsetX * sinR
+                _playerFacing.value = rotRad
+                _isSleeping.value = true
+                if (hasSpouse) {
+                    val spouseOffsetX = 0.30f
+                    activeSpouseRestTarget = (fx + spouseOffsetX * cosR) to (fz - spouseOffsetX * sinR)
                 }
-                FurnitureKind.CRIB -> {
-                    if (profile.childName.isNotBlank()) {
-                        repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 26).coerceAtMost(100), "socialNeed" to (profile.socialNeed + 24).coerceAtMost(100)))
-                        showToast("${profile.childName} ile ilgilendin! +26 Eğlence, +24 Sosyal", "#E5B96B")
-                    } else {
-                        showToast("Çocuğun olduğunda beşiği kullanabilirsin.", "#2F6E7E")
+                val prevSpeed = _simSpeed.value
+                savedSpeedBeforeSleep = prevSpeed
+                val targetSpeed = if (profile.energy < 60) SimSpeed.ULTRA else SimSpeed.FAST
+                _simSpeed.value = targetSpeed
+                val missing = (100 - profile.energy).coerceAtLeast(15)
+                val duration = (missing / (if (hasSpouse) 14f else 11.5f)).coerceIn(3.5f, 8.5f)
+                val secTarget = if (hasSpouse) (profile.socialNeed + 28).coerceAtMost(100) else profile.socialNeed
+                _activeHomeActivity.value = ActiveHomeActivity(
+                    furnitureId = item.id,
+                    kind = item.kind,
+                    title = if (hasSpouse) "$spouseLabel ile uyuyorsun" else "Uyuyorsun",
+                    needLabel = "Enerji",
+                    needField = "energy",
+                    secondaryNeedField = if (hasSpouse) "socialNeed" else null,
+                    durationSec = duration,
+                    startValue = profile.energy,
+                    targetValue = 100,
+                    currentValue = profile.energy,
+                    secondaryStartValue = profile.socialNeed,
+                    secondaryTargetValue = secTarget,
+                    withSpouseName = spouseLabel,
+                    isSleepSpeedBoosted = true
+                )
+                _activeActionLabel.value = if (hasSpouse) "$spouseLabel ile Uyku" else "Uyuyor"
+                showToast(
+                    if (hasSpouse) "$spouseLabel ile uyuyorsun. Zaman hızlandırıldı ♥"
+                    else "Yatağa uzandın. Zaman hızlandırıldı, enerji dolunca uyanacaksın.",
+                    "#4F6F61"
+                )
+            }
+            FurnitureKind.SOFA -> {
+                val playerOffsetX = if (hasSpouse) -0.34f else 0f
+                _playerX.value = fx + playerOffsetX * cosR
+                _playerZ.value = fz - playerOffsetX * sinR
+                _playerFacing.value = rotRad
+                _isSeated.value = true
+                if (hasSpouse) {
+                    val spouseOffsetX = 0.34f
+                    activeSpouseRestTarget = (fx + spouseOffsetX * cosR) to (fz - spouseOffsetX * sinR)
+                }
+                _activeHomeActivity.value = ActiveHomeActivity(
+                    furnitureId = item.id,
+                    kind = item.kind,
+                    title = if (hasSpouse) "$spouseLabel ile dinleniyorsun" else "Kanepede dinleniyorsun",
+                    needLabel = "Enerji",
+                    needField = "energy",
+                    secondaryNeedField = if (hasSpouse) "socialNeed" else "funNeed",
+                    durationSec = 4.0f,
+                    startValue = profile.energy,
+                    targetValue = (profile.energy + 28).coerceAtMost(100),
+                    currentValue = profile.energy,
+                    secondaryStartValue = if (hasSpouse) profile.socialNeed else profile.funNeed,
+                    secondaryTargetValue = if (hasSpouse) (profile.socialNeed + 28).coerceAtMost(100) else (profile.funNeed + 22).coerceAtMost(100),
+                    withSpouseName = spouseLabel
+                )
+                _activeActionLabel.value = item.kind.actionLabel
+            }
+            FurnitureKind.TV_UNIT -> {
+                // Sit on nearest sofa facing TV if one is nearby!
+                val nearestSofa = homeFurniture.value
+                    .filter { it.kind == FurnitureKind.SOFA }
+                    .minByOrNull { sofa ->
+                        val (sx, sz) = homeGridToWorld(sofa.gridX, sofa.gridZ)
+                        hypot(sx - fx, sz - fz)
                     }
-                }
-                FurnitureKind.SOFA -> {
+                    ?.takeIf { sofa ->
+                        val (sx, sz) = homeGridToWorld(sofa.gridX, sofa.gridZ)
+                        hypot(sx - fx, sz - fz) <= 4.8f
+                    }
+                if (nearestSofa != null) {
+                    val (sx, sz) = homeGridToWorld(nearestSofa.gridX, nearestSofa.gridZ)
+                    _playerX.value = sx
+                    _playerZ.value = sz
+                    _playerFacing.value = atan2(fx - sx, fz - sz)
                     _isSeated.value = true
-                    repository.updateProfileFields(currentUserId, mapOf("energy" to (profile.energy + 24).coerceAtMost(100), "funNeed" to (profile.funNeed + 20).coerceAtMost(100)))
-                    showToast("Kanepede dinlendin! +24 Enerji, +20 Eğlence", "#4F6F61")
+                } else {
+                    _playerX.value = standX
+                    _playerZ.value = standZ
+                    _playerFacing.value = atan2(fx - standX, fz - standZ)
                 }
-                FurnitureKind.TV_UNIT -> {
-                    _isSeated.value = true
-                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 36).coerceAtMost(100)))
-                    showToast("Film keyfi! +36 Eğlence", "#4675D8")
+                _activeHomeActivity.value = ActiveHomeActivity(
+                    furnitureId = item.id,
+                    kind = item.kind,
+                    title = "Film izliyorsun",
+                    needLabel = "Eğlence",
+                    needField = "funNeed",
+                    durationSec = 4.5f,
+                    startValue = profile.funNeed,
+                    targetValue = (profile.funNeed + 36).coerceAtMost(100),
+                    currentValue = profile.funNeed
+                )
+                _activeActionLabel.value = item.kind.actionLabel
+            }
+            FurnitureKind.SHOWER, FurnitureKind.BATHTUB -> {
+                _playerX.value = fx
+                _playerZ.value = fz
+                _playerFacing.value = rotRad
+                _isBathing.value = true
+                val isTub = item.kind == FurnitureKind.BATHTUB
+                val targetHygiene = (profile.hygiene + if (isTub) 70 else 65).coerceAtMost(100)
+                _activeHomeActivity.value = ActiveHomeActivity(
+                    furnitureId = item.id,
+                    kind = item.kind,
+                    title = if (isTub) "Köpüklü banyo yapıyorsun" else "Duş alıyorsun",
+                    needLabel = "Hijyen",
+                    needField = "hygiene",
+                    secondaryNeedField = if (isTub) "funNeed" else null,
+                    durationSec = if (isTub) 5.2f else 4.6f,
+                    startValue = profile.hygiene,
+                    targetValue = targetHygiene,
+                    currentValue = profile.hygiene,
+                    secondaryStartValue = profile.funNeed,
+                    secondaryTargetValue = (profile.funNeed + 20).coerceAtMost(100)
+                )
+                _activeActionLabel.value = item.kind.actionLabel
+            }
+            FurnitureKind.STOVE -> {
+                _playerX.value = standX
+                _playerZ.value = standZ
+                _playerFacing.value = atan2(fx - standX, fz - standZ)
+                val tableId = homeFurniture.value.firstOrNull { it.kind == FurnitureKind.DINING_TABLE }?.id
+                _activeHomeActivity.value = ActiveHomeActivity(
+                    furnitureId = item.id,
+                    kind = item.kind,
+                    title = "Yemek pişiriyorsun",
+                    needLabel = "Açlık",
+                    needField = "hunger",
+                    durationSec = 4.2f,
+                    startValue = profile.hunger,
+                    targetValue = if (tableId != null) (profile.hunger + 12).coerceAtMost(100) else (profile.hunger + 55).coerceAtMost(100),
+                    currentValue = profile.hunger,
+                    followUpDiningId = tableId
+                )
+                _activeActionLabel.value = "Yemek Pişiriyor"
+            }
+            FurnitureKind.DINING_TABLE -> {
+                val chairLocalZ = -0.58f
+                _playerX.value = fx - chairLocalZ * sinR
+                _playerZ.value = fz + chairLocalZ * cosR
+                _playerFacing.value = rotRad
+                _isSeated.value = true
+                val hungerGain = if (eatingServedMeal) 52 else 34
+                _activeHomeActivity.value = ActiveHomeActivity(
+                    furnitureId = item.id,
+                    kind = item.kind,
+                    title = if (eatingServedMeal) "Taze yemeğini yiyorsun" else "Masada yemek yiyorsun",
+                    needLabel = "Açlık",
+                    needField = "hunger",
+                    secondaryNeedField = "socialNeed",
+                    durationSec = 3.6f,
+                    startValue = profile.hunger,
+                    targetValue = (profile.hunger + hungerGain).coerceAtMost(100),
+                    currentValue = profile.hunger,
+                    secondaryStartValue = profile.socialNeed,
+                    secondaryTargetValue = (profile.socialNeed + 16).coerceAtMost(100),
+                    isEatingServedMeal = eatingServedMeal
+                )
+                _activeActionLabel.value = if (eatingServedMeal) "Yemek Yiyor" else item.kind.actionLabel
+            }
+            FurnitureKind.FRIDGE -> {
+                _playerX.value = standX
+                _playerZ.value = standZ
+                _playerFacing.value = atan2(fx - standX, fz - standZ)
+                _activeHomeActivity.value = ActiveHomeActivity(
+                    furnitureId = item.id,
+                    kind = item.kind,
+                    title = "Atıştırmalık yiyorsun",
+                    needLabel = "Açlık",
+                    needField = "hunger",
+                    durationSec = 2.8f,
+                    startValue = profile.hunger,
+                    targetValue = (profile.hunger + 38).coerceAtMost(100),
+                    currentValue = profile.hunger
+                )
+                _activeActionLabel.value = item.kind.actionLabel
+            }
+            FurnitureKind.ESPRESSO -> {
+                _playerX.value = standX
+                _playerZ.value = standZ
+                _playerFacing.value = atan2(fx - standX, fz - standZ)
+                _activeHomeActivity.value = ActiveHomeActivity(
+                    furnitureId = item.id,
+                    kind = item.kind,
+                    title = "Taze espresso hazırlanıyor",
+                    needLabel = "Enerji",
+                    needField = "energy",
+                    secondaryNeedField = "inspiration",
+                    durationSec = 3.0f,
+                    startValue = profile.energy,
+                    targetValue = (profile.energy + 26).coerceAtMost(100),
+                    currentValue = profile.energy,
+                    secondaryStartValue = profile.inspiration,
+                    secondaryTargetValue = (profile.inspiration + 14).coerceAtMost(100)
+                )
+                _activeActionLabel.value = item.kind.actionLabel
+            }
+            FurnitureKind.TOILET -> {
+                _playerX.value = standX
+                _playerZ.value = standZ
+                _playerFacing.value = atan2(fx - standX, fz - standZ)
+                _activeHomeActivity.value = ActiveHomeActivity(
+                    furnitureId = item.id,
+                    kind = item.kind,
+                    title = "El yüz yıkıyorsun",
+                    needLabel = "Hijyen",
+                    needField = "hygiene",
+                    durationSec = 2.6f,
+                    startValue = profile.hygiene,
+                    targetValue = (profile.hygiene + 30).coerceAtMost(100),
+                    currentValue = profile.hygiene
+                )
+                _activeActionLabel.value = item.kind.actionLabel
+            }
+            FurnitureKind.BOOKCASE -> {
+                _playerX.value = standX
+                _playerZ.value = standZ
+                _playerFacing.value = atan2(fx - standX, fz - standZ)
+                _activeHomeActivity.value = ActiveHomeActivity(
+                    furnitureId = item.id,
+                    kind = item.kind,
+                    title = "Kitap okuyorsun",
+                    needLabel = "İlham",
+                    needField = "inspiration",
+                    secondaryNeedField = "funNeed",
+                    durationSec = 4.2f,
+                    startValue = profile.inspiration,
+                    targetValue = (profile.inspiration + 26).coerceAtMost(100),
+                    currentValue = profile.inspiration,
+                    secondaryStartValue = profile.funNeed,
+                    secondaryTargetValue = (profile.funNeed + 20).coerceAtMost(100)
+                )
+                _activeActionLabel.value = item.kind.actionLabel
+            }
+            FurnitureKind.EASEL -> {
+                _playerX.value = standX
+                _playerZ.value = standZ
+                _playerFacing.value = atan2(fx - standX, fz - standZ)
+                _activeHomeActivity.value = ActiveHomeActivity(
+                    furnitureId = item.id,
+                    kind = item.kind,
+                    title = "Tablo çiziyorsun",
+                    needLabel = "İlham",
+                    needField = "inspiration",
+                    secondaryNeedField = "funNeed",
+                    durationSec = 4.6f,
+                    startValue = profile.inspiration,
+                    targetValue = (profile.inspiration + 28).coerceAtMost(100),
+                    currentValue = profile.inspiration,
+                    secondaryStartValue = profile.funNeed,
+                    secondaryTargetValue = (profile.funNeed + 20).coerceAtMost(100)
+                )
+                _activeActionLabel.value = item.kind.actionLabel
+            }
+            FurnitureKind.PIANO -> {
+                _playerX.value = standX
+                _playerZ.value = standZ
+                _playerFacing.value = atan2(fx - standX, fz - standZ)
+                _activeHomeActivity.value = ActiveHomeActivity(
+                    furnitureId = item.id,
+                    kind = item.kind,
+                    title = "Piyano çalıyorsun",
+                    needLabel = "Eğlence",
+                    needField = "funNeed",
+                    secondaryNeedField = "inspiration",
+                    durationSec = 4.5f,
+                    startValue = profile.funNeed,
+                    targetValue = (profile.funNeed + 40).coerceAtMost(100),
+                    currentValue = profile.funNeed,
+                    secondaryStartValue = profile.inspiration,
+                    secondaryTargetValue = (profile.inspiration + 22).coerceAtMost(100)
+                )
+                _activeActionLabel.value = item.kind.actionLabel
+            }
+            FurnitureKind.CRIB -> {
+                _playerX.value = standX
+                _playerZ.value = standZ
+                _playerFacing.value = atan2(fx - standX, fz - standZ)
+                if (profile.childName.isNotBlank()) {
+                    _activeHomeActivity.value = ActiveHomeActivity(
+                        furnitureId = item.id,
+                        kind = item.kind,
+                        title = "${profile.childName} ile ilgileniyorsun",
+                        needLabel = "Sosyal",
+                        needField = "socialNeed",
+                        secondaryNeedField = "funNeed",
+                        durationSec = 3.6f,
+                        startValue = profile.socialNeed,
+                        targetValue = (profile.socialNeed + 26).coerceAtMost(100),
+                        currentValue = profile.socialNeed,
+                        secondaryStartValue = profile.funNeed,
+                        secondaryTargetValue = (profile.funNeed + 24).coerceAtMost(100)
+                    )
+                    _activeActionLabel.value = item.kind.actionLabel
+                } else {
+                    showToast("Çocuğun olduğunda beşiği kullanabilirsin.", "#2F6E7E")
                 }
-                FurnitureKind.FRIDGE -> {
-                    repository.updateProfileFields(currentUserId, mapOf("hunger" to (profile.hunger + 38).coerceAtMost(100)))
-                    showToast("Buzdolabından atıştırmalık yedin! +38 Açlık", "#4F6F61")
-                }
-                FurnitureKind.STOVE -> {
-                    val bonus = if (profile.traitList().contains(SimTrait.FOODIE)) 15 else 0
-                    repository.updateProfileFields(currentUserId, mapOf("hunger" to (profile.hunger + 55 + bonus).coerceAtMost(100), "funNeed" to (profile.funNeed + 12).coerceAtMost(100)))
-                    repository.addInventoryItem(currentUserId, InventoryCategory.MEAL, "meal_home_${Random.nextInt(1, 4)}", "Ev Yapımı Akşam Yemeği", 180L)
-                    showToast("Lezzetli yemek pişirdin ve envantere porsiyon ekledin!", "#C99A4E")
-                }
-                FurnitureKind.DINING_TABLE -> {
-                    _isSeated.value = true
-                    repository.updateProfileFields(currentUserId, mapOf("hunger" to (profile.hunger + 32).coerceAtMost(100), "socialNeed" to (profile.socialNeed + 14).coerceAtMost(100)))
-                    showToast("Yemek masasında keyif! +32 Açlık, +14 Sosyal", "#4F6F61")
-                }
-                FurnitureKind.ESPRESSO -> {
-                    repository.updateProfileFields(currentUserId, mapOf("energy" to (profile.energy + 26).coerceAtMost(100), "inspiration" to (profile.inspiration + 14).coerceAtMost(100)))
-                    showToast("Taze espresso! +26 Enerji, +14 İlham", "#C99A4E")
-                }
-                FurnitureKind.SHOWER -> {
-                    repository.updateProfileFields(currentUserId, mapOf("hygiene" to (profile.hygiene + 60).coerceAtMost(100)))
-                    showToast("Ferahlatıcı duş! +60 Hijyen", "#4F93A8")
-                }
-                FurnitureKind.BATHTUB -> {
-                    repository.updateProfileFields(currentUserId, mapOf("hygiene" to (profile.hygiene + 65).coerceAtMost(100), "funNeed" to (profile.funNeed + 18).coerceAtMost(100)))
-                    showToast("Köpüklü banyo! +65 Hijyen, +18 Eğlence", "#4F93A8")
-                }
-                FurnitureKind.TOILET -> {
-                    repository.updateProfileFields(currentUserId, mapOf("hygiene" to (profile.hygiene + 28).coerceAtMost(100)))
-                    showToast("El yüz yıkandı! +28 Hijyen", "#4F93A8")
-                }
-                FurnitureKind.BOOKCASE -> {
-                    repository.updateProfileFields(currentUserId, mapOf("inspiration" to (profile.inspiration + 26).coerceAtMost(100), "funNeed" to (profile.funNeed + 20).coerceAtMost(100)))
-                    showToast("Kitap okudun! +26 İlham, +20 Eğlence", "#2F6E7E")
-                }
-                FurnitureKind.EASEL -> {
-                    val creativeBonus = if (profile.traitList().contains(SimTrait.CREATIVE)) 14 else 0
-                    repository.updateProfileFields(currentUserId, mapOf("inspiration" to (profile.inspiration + 28).coerceAtMost(100), "funNeed" to (profile.funNeed + 20).coerceAtMost(100)))
-                    repository.addInventoryItem(currentUserId, InventoryCategory.ART, "painting_${System.currentTimeMillis()}", "Moda Manzarası Tablosu", 340L + creativeBonus * 10L)
-                    showToast("Yeni tablo çizdin! Envanterden satabilirsin.", "#C99A4E")
-                }
-                FurnitureKind.PIANO -> {
-                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 40).coerceAtMost(100), "inspiration" to (profile.inspiration + 22).coerceAtMost(100), "reputation" to (profile.reputation + 4)))
-                    showToast("Piyano resitali! +40 Eğlence, +22 İlham", "#C99A4E")
-                }
-                FurnitureKind.PLANT -> {
-                    repository.updateProfileFields(currentUserId, mapOf("inspiration" to (profile.inspiration + 12).coerceAtMost(100)))
-                    showToast("Bitkiyi suladın! +12 İlham", "#4F6F61")
-                }
-                FurnitureKind.LAMP -> {
+            }
+            FurnitureKind.PLANT -> {
+                _playerX.value = standX
+                _playerZ.value = standZ
+                _playerFacing.value = atan2(fx - standX, fz - standZ)
+                _activeHomeActivity.value = ActiveHomeActivity(
+                    furnitureId = item.id,
+                    kind = item.kind,
+                    title = "Bitkiyi suluyorsun",
+                    needLabel = "İlham",
+                    needField = "inspiration",
+                    durationSec = 2.4f,
+                    startValue = profile.inspiration,
+                    targetValue = (profile.inspiration + 12).coerceAtMost(100),
+                    currentValue = profile.inspiration
+                )
+                _activeActionLabel.value = item.kind.actionLabel
+            }
+            FurnitureKind.LAMP -> {
+                _playerX.value = standX
+                _playerZ.value = standZ
+                viewModelScope.launch {
                     repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 10).coerceAtMost(100)))
                     showToast("Sıcak oda aydınlatması açıldı!", "#C99A4E")
                 }
-                FurnitureKind.RUG -> {
+            }
+            FurnitureKind.RUG -> {
+                _playerX.value = fx
+                _playerZ.value = fz
+                viewModelScope.launch {
                     repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 14).coerceAtMost(100)))
                     showToast("Evin havası değişti! +14 Eğlence", "#C99A4E")
                 }
-                FurnitureKind.DESK -> Unit
             }
+            FurnitureKind.DESK -> Unit
+        }
+    }
+
+    private fun stepActiveHomeActivity(rawDt: Float) {
+        val act = _activeHomeActivity.value ?: return
+        val nextElapsed = (act.elapsedSec + rawDt).coerceAtMost(act.durationSec)
+        val p = (nextElapsed / act.durationSec).coerceIn(0f, 1f)
+        val interpVal = (act.startValue + (act.targetValue - act.startValue) * p).roundToInt().coerceIn(0, 100)
+        val updated = act.copy(elapsedSec = nextElapsed, currentValue = interpVal)
+        _activeHomeActivity.value = updated
+
+        activityDbSyncAccum += rawDt
+        if (activityDbSyncAccum >= 0.45f || p >= 1f) {
+            activityDbSyncAccum = 0f
+            val fields = mutableMapOf<String, Any>(act.needField to interpVal)
+            if (act.secondaryNeedField != null) {
+                val secVal = (act.secondaryStartValue + (act.secondaryTargetValue - act.secondaryStartValue) * p).roundToInt().coerceIn(0, 100)
+                fields[act.secondaryNeedField] = secVal
+            }
+            viewModelScope.launch {
+                repository.updateProfileFields(currentUserId, fields)
+            }
+        }
+
+        if (p >= 1f) {
+            completeActiveHomeActivity(updated)
+        }
+    }
+
+    private fun completeActiveHomeActivity(act: ActiveHomeActivity) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+        val prevSpeed = savedSpeedBeforeSleep
+        savedSpeedBeforeSleep = null
+        if (act.isSleepSpeedBoosted && prevSpeed != null) {
+            _simSpeed.value = prevSpeed
+        }
+        _isSleeping.value = false
+        _isBathing.value = false
+        _isSeated.value = false
+        activeSpouseRestTarget = null
+        _activeHomeActivity.value = null
+        _activeActionLabel.value = null
+
+        viewModelScope.launch {
+            when (act.kind) {
+                FurnitureKind.BED -> {
+                    showToast(
+                        if (act.withSpouseName.isNotBlank()) "Günaydın! ${act.withSpouseName} ile harika uyudun ♥ (+%100 Enerji)"
+                        else "İyi uyudun! Enerjin %100 doldu ☀",
+                        "#4F6F61"
+                    )
+                }
+                FurnitureKind.SHOWER -> showToast("Ferahlatıcı duş tamamlandı! Hijyen yenilendi.", "#4F93A8")
+                FurnitureKind.BATHTUB -> showToast("Köpüklü banyo keyfi bitti! Tertemiz ve mutlusun.", "#4F93A8")
+                FurnitureKind.STOVE -> {
+                    val bonus = if (profile?.traitList()?.contains(SimTrait.FOODIE) == true) 15 else 0
+                    repository.addInventoryItem(currentUserId, InventoryCategory.MEAL, "meal_home_${Random.nextInt(1, 4)}", "Ev Yapımı Akşam Yemeği", 180L)
+                    val dining = act.followUpDiningId?.let { id -> homeFurniture.value.firstOrNull { it.id == id } }
+                    if (dining != null) {
+                        showToast("Yemek hazır! Şimdi masada yiyorsun${if (bonus > 0) " (Gurme bonusu!)" else ""}.", "#C99A4E")
+                        executeFurnitureEffect(dining, withSpouse = false, eatingServedMeal = true)
+                    } else {
+                        showToast("Lezzetli yemek pişirdin ve envantere porsiyon ekledin!", "#C99A4E")
+                    }
+                }
+                FurnitureKind.EASEL -> {
+                    val creativeBonus = if (profile?.traitList()?.contains(SimTrait.CREATIVE) == true) 14 else 0
+                    repository.addInventoryItem(currentUserId, InventoryCategory.ART, "painting_${System.currentTimeMillis()}", "Moda Manzarası Tablosu", 340L + creativeBonus * 10L)
+                    showToast("Yeni tablo tamamlandı! Envanterden satabilirsin.", "#C99A4E")
+                }
+                FurnitureKind.PIANO -> {
+                    if (profile != null) {
+                        repository.updateProfileFields(currentUserId, mapOf("reputation" to (profile.reputation + 4)))
+                    }
+                    showToast("Piyano resitali bitti! +4 İtibar", "#C99A4E")
+                }
+                FurnitureKind.DINING_TABLE -> showToast(
+                    if (act.isEatingServedMeal) "Afiyet olsun! Taze pişmiş yemeğini bitirdin."
+                    else "Masada keyifle yemek yedin!",
+                    "#4F6F61"
+                )
+                FurnitureKind.SOFA -> showToast(
+                    if (act.withSpouseName.isNotBlank()) "${act.withSpouseName} ile harika dinlendin ♥"
+                    else "Kanepede dinlendin, enerjin tazelendi!",
+                    "#4F6F61"
+                )
+                FurnitureKind.TV_UNIT -> showToast("Film bitti, çok eğlendin!", "#4675D8")
+                FurnitureKind.FRIDGE -> showToast("Atıştırmalık yedin!", "#4F6F61")
+                FurnitureKind.ESPRESSO -> showToast("Taze espresso içtin! +Enerji, +İlham", "#C99A4E")
+                FurnitureKind.TOILET -> showToast("El yüz yıkandı, ferahladın!", "#4F93A8")
+                FurnitureKind.BOOKCASE -> showToast("Keyifli okuma tamamlandı! +İlham", "#2F6E7E")
+                FurnitureKind.CRIB -> showToast("Bebeğinle ilgilendin, çok mutlu oldu!", "#E5B96B")
+                FurnitureKind.PLANT -> showToast("Bitkiyi suladın, yapraklar canlandı!", "#4F6F61")
+                else -> Unit
+            }
+        }
+    }
+
+    fun cancelActiveActivity(silent: Boolean = false) {
+        val act = _activeHomeActivity.value
+        val wasSleeping = _isSleeping.value
+        val prevSpeed = savedSpeedBeforeSleep
+        savedSpeedBeforeSleep = null
+        if (prevSpeed != null) {
+            _simSpeed.value = prevSpeed
+        }
+        _isSleeping.value = false
+        _isBathing.value = false
+        _isSeated.value = false
+        activeSpouseRestTarget = null
+        _activeHomeActivity.value = null
+        _activeActionLabel.value = null
+        if (!silent && (act != null || wasSleeping)) {
+            showToast(if (wasSleeping) "Yataktan kalktın." else "Aktivite sonlandırıldı.", "#2F6E7E")
         }
     }
 
@@ -2894,6 +3324,10 @@ class GameViewModel(
     fun standUpFromDesk() {
         _isSeated.value = false
         _activePanel.value = ActivePanel.NONE
+    }
+
+    fun wakeUp() {
+        cancelActiveActivity(silent = false)
     }
 
     fun saveManuscriptText(title: String, chapterText: String, wordCount: Int, quality: Int) {
@@ -4759,7 +5193,7 @@ class GameViewModel(
         }
     }
 
-    private companion object {
+    companion object {
         const val TAG = "GameViewModel"
     }
 }

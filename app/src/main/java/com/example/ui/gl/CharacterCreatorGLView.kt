@@ -99,7 +99,7 @@ class CreatorStudioRenderer : GLSurfaceView.Renderer {
         val targetHeadY = (totalHeight - 0.17f) - (if (pose == StudioPoseAnimation.SIT) 0.38f * legScale else 0f)
         val focusY = targetFullY * (1f - zoomHeadBlend) + targetHeadY * zoomHeadBlend
 
-        val camDist = (3.45f / zoomClamped).coerceIn(0.95f, 5.2f)
+        val camDist = (3.95f / zoomClamped).coerceIn(0.95f, 5.5f)
         val pitchRad = (cameraPitchDeg.coerceIn(-16f, 34f) * PI / 180.0).toFloat()
         val camY = focusY + camDist * sin(pitchRad)
         val camZ = camDist * cos(pitchRad)
