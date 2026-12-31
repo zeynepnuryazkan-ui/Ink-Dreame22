@@ -251,7 +251,7 @@ fun CharacterCreatorScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(300.dp)
+                .height(310.dp)
         ) {
             CharacterCreatorGLView(
                 appearance = appear,
@@ -331,14 +331,18 @@ fun CharacterCreatorScreen(
                     }
                 }
             }
+        }
 
-            // Camera Angle Presets + Live Pose Animation strip along bottom of 3D viewport
+        // Camera Angle Presets + Live Pose Animation strip cleanly below 3D viewport
+        Surface(
+            color = ParchmentWarm,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -353,19 +357,19 @@ fun CharacterCreatorScreen(
                                 cameraPresetTick++
                             },
                             shape = RoundedCornerShape(50),
-                            color = if (isSel) InkNavy else InkNavy.copy(alpha = 0.68f),
-                            border = BorderStroke(1.dp, if (isSel) BrassGold else Color.Transparent),
+                            color = if (isSel) InkNavy else SurfaceWhite,
+                            border = BorderStroke(1.dp, if (isSel) BrassGold else ParchmentBorder),
                             modifier = Modifier
-                                .height(48.dp)
+                                .height(42.dp)
                                 .testTag("camera_preset_${preset.name.lowercase()}")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp)
                             ) {
-                                Icon(Icons.Rounded.RotateRight, contentDescription = null, tint = BrassGold, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Rounded.RotateRight, contentDescription = null, tint = if (isSel) BrassGold else InkNavy, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(preset.label, style = MaterialTheme.typography.labelSmall, color = ParchmentLight)
+                                Text(preset.label, style = MaterialTheme.typography.labelSmall, color = if (isSel) ParchmentLight else InkNavy, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -379,15 +383,15 @@ fun CharacterCreatorScreen(
                         Surface(
                             onClick = { poseAnimation = pose },
                             shape = RoundedCornerShape(50),
-                            color = if (isSel) Terracotta else SurfaceWhite.copy(alpha = 0.88f),
+                            color = if (isSel) Terracotta else SurfaceWhite,
                             border = BorderStroke(1.dp, if (isSel) Terracotta else ParchmentBorder),
                             modifier = Modifier
-                                .height(48.dp)
+                                .height(42.dp)
                                 .testTag("pose_anim_${pose.name.lowercase()}")
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp)
                             ) {
                                 Text(
                                     text = pose.label,
