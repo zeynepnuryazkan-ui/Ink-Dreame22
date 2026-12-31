@@ -20,6 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backpack
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.ChildCare
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsBoat
@@ -57,6 +59,7 @@ import com.example.data.model.PlacedFurniture
 import com.example.data.model.PlayerProfile
 import com.example.data.model.SimNpcState
 import com.example.data.model.SimRole
+import com.example.data.model.SpecialDayTheme
 import com.example.data.model.StreetCatState
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehicleState
@@ -85,6 +88,7 @@ fun SimsPieActionCard(
     onPetCat: (StreetCatState) -> Unit = {},
     onBoardVehicle: (VehicleState) -> Unit = {},
     onSwimInPool: () -> Unit = {},
+    activeSpecialDay: SpecialDayTheme = SpecialDayTheme.NONE,
     modifier: Modifier = Modifier
 ) {
     BackHandler { onDismiss() }
@@ -227,6 +231,28 @@ fun SimsPieActionCard(
                         }
                         PieButton(Icons.Rounded.ThumbUp, "İltifat Et", Terracotta, Modifier.weight(1f)) {
                             onSimInteraction(sim, SimInteraction.COMPLIMENT)
+                        }
+                    }
+
+                    if (activeSpecialDay != SpecialDayTheme.NONE) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PieButton(
+                                Icons.Rounded.Celebration,
+                                activeSpecialDay.greetActionLabel,
+                                Color(0xFFD49B35),
+                                Modifier.weight(1f),
+                                textDark = true
+                            ) {
+                                onSimInteraction(sim, SimInteraction.HOLIDAY_GREET)
+                            }
+                            PieButton(
+                                Icons.Rounded.CardGiftcard,
+                                "Özel Hediye",
+                                RoseWedding,
+                                Modifier.weight(1f)
+                            ) {
+                                onSimInteraction(sim, SimInteraction.HOLIDAY_GIFT)
+                            }
                         }
                     }
 

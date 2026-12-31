@@ -97,6 +97,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.DistrictVenue
 import com.example.data.model.FurnitureKind
 import com.example.data.model.PlayerProfile
+import com.example.data.model.SpecialDayTheme
 import com.example.data.model.computeSimMood
 import com.example.data.model.computeWritingMoodBonus
 import com.example.ui.gl.SimsGLSurfaceView
@@ -122,6 +123,8 @@ import com.example.ui.panels.VisualNovelSheet
 import com.example.ui.panels.WritingDeskOverlay
 import com.example.ui.creator.CharacterCreatorScreen
 import com.example.ui.panels.ExpansionSheet
+import com.example.ui.panels.SpecialDaysSheet
+import com.example.ui.panels.specialDayIcon
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.InkNavy
 import com.example.ui.theme.InkNavyDeep
@@ -198,6 +201,10 @@ fun GameWorldScreen(
     val savedCharacters by viewModel.savedCharacters.collectAsStateWithLifecycle()
     val isSavingCharacter by viewModel.isCreatingCharacter.collectAsStateWithLifecycle()
     val creatorError by viewModel.creatorError.collectAsStateWithLifecycle()
+    val activeSpecialDay by viewModel.activeSpecialDay.collectAsStateWithLifecycle()
+    val specialDayOverride by viewModel.specialDayOverride.collectAsStateWithLifecycle()
+    val claimedSpecialDayGifts by viewModel.claimedSpecialDayGifts.collectAsStateWithLifecycle()
+    val treatedSpecialDayKeys by viewModel.treatedSpecialDayKeys.collectAsStateWithLifecycle()
 
     val simMood = remember(profile, activeActionLabel) { computeSimMood(profile, activeActionLabel) }
     val (moodBonusPct, moodBonusLabel) = remember(simMood, simMinuteOfDay) {
@@ -239,7 +246,8 @@ fun GameWorldScreen(
         timeSec = worldTime,
         activeVehicleId = activeVehicleSession?.vehicleId,
         activeVehicleKind = activeVehicleSession?.kind,
-        activeVehicleBob = activeVehicleObj?.bobOffset ?: 0f
+        activeVehicleBob = activeVehicleObj?.bobOffset ?: 0f,
+        specialDay = activeSpecialDay
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -425,6 +433,36 @@ fun GameWorldScreen(
                                      Icon(Icons.Rounded.Face, contentDescription = "Karakter Stüdyosu", tint = BrassGold, modifier = Modifier.size(18.dp))
                                      Spacer(modifier = Modifier.width(5.dp))
                                      Text("Stüdyo", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                 }
+                             }
+
+                             val holidayAccent = parseHexColor(activeSpecialDay.accentHex, BrassGold)
+                             Surface(
+                                 onClick = { viewModel.openPanel(ActivePanel.SPECIAL_DAYS) },
+                                 shape = RoundedCornerShape(50),
+                                 color = if (activeSpecialDay != SpecialDayTheme.NONE) holidayAccent.copy(alpha = 0.90f) else InkNavyDeep.copy(alpha = 0.92f),
+                                 border = BorderStroke(1.2.dp, if (activeSpecialDay != SpecialDayTheme.NONE) ParchmentLight else BrassGold.copy(alpha = 0.75f)),
+                                 modifier = Modifier
+                                     .height(48.dp)
+                                     .testTag("top_bar_special_days_button")
+                             ) {
+                                 Row(
+                                     modifier = Modifier.padding(horizontal = 12.dp),
+                                     verticalAlignment = Alignment.CenterVertically
+                                 ) {
+                                     Icon(
+                                         imageVector = specialDayIcon(activeSpecialDay),
+                                         contentDescription = "Özel Günler ve Bayramlar",
+                                         tint = if (activeSpecialDay != SpecialDayTheme.NONE) ParchmentLight else BrassGold,
+                                         modifier = Modifier.size(18.dp)
+                                     )
+                                     Spacer(modifier = Modifier.width(5.dp))
+                                     Text(
+                                         text = if (activeSpecialDay != SpecialDayTheme.NONE) activeSpecialDay.shortLabel else "Özel Gün",
+                                         style = MaterialTheme.typography.labelMedium,
+                                         color = ParchmentLight,
+                                         fontWeight = FontWeight.Bold
+                                     )
                                  }
                              }
                         } else {
@@ -664,6 +702,7 @@ fun GameWorldScreen(
                     onPetCat = viewModel::petCat,
                     onBoardVehicle = { vehicle -> viewModel.boardVehicleById(vehicle.id) },
                     onSwimInPool = viewModel::swimInPool,
+                    activeSpecialDay = activeSpecialDay,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(horizontal = 20.dp)
@@ -931,6 +970,20 @@ fun GameWorldScreen(
                     onSwitchCharacter = viewModel::switchCharacterSlot,
                     onCreateNewSlot = viewModel::createNewCharacterSlot,
                     onDeleteCharacterSlot = viewModel::deleteCharacterSlot
+                )
+            }
+            ActivePanel.SPECIAL_DAYS -> {
+                val dayKey = "${activeSpecialDay.name}_$simDay"
+                SpecialDaysSheet(
+                    activeDay = activeSpecialDay,
+                    selectedOverride = specialDayOverride,
+                    giftClaimed = dayKey in claimedSpecialDayGifts,
+                    treatDoneToday = dayKey in treatedSpecialDayKeys,
+                    simDay = simDay,
+                    onSelectOverride = viewModel::selectSpecialDayOverride,
+                    onClaimGift = viewModel::claimSpecialDayGift,
+                    onPerformTreat = viewModel::performSpecialDayTreat,
+                    onClose = viewModel::closePanel
                 )
             }
             ActivePanel.JEWELER -> Unit

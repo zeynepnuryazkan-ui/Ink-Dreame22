@@ -83,9 +83,11 @@ import com.example.data.model.VnChoice
 import com.example.data.model.WallKind
 import com.example.data.model.WallOrientation
 import com.example.data.model.WallVisibilityMode
+import com.example.data.model.SpecialDayTheme
 import com.example.data.model.WorldTapTarget
 import com.example.data.model.computeSimMood
 import com.example.data.model.computeWritingMoodBonus
+import com.example.data.model.detectSpecialDayForDate
 import com.example.data.model.doesLineCrossBox
 import com.example.data.model.furnitureFrontSpot
 import com.example.data.model.homeGridToWorld
@@ -141,7 +143,8 @@ enum class ActivePanel {
     CINEMA,
     VISUAL_NOVEL,
     EXPANSION,
-    CHARACTER_STUDIO
+    CHARACTER_STUDIO,
+    SPECIAL_DAYS
 }
 
 enum class HudDrawerTab(val label: String) {
@@ -170,7 +173,9 @@ enum class SimInteraction(val label: String) {
     FLIRT("Flört Et"),
     KISS("Öp"),
     MARRY("Evlen ♥"),
-    HAVE_CHILD("Çocuk Sahibi Ol")
+    HAVE_CHILD("Çocuk Sahibi Ol"),
+    HOLIDAY_GREET("Bayramlaş / Kutla"),
+    HOLIDAY_GIFT("Özel Hediye Ver")
 }
 
 data class ActiveHomeActivity(
@@ -559,6 +564,28 @@ class GameViewModel(
 
     private val _pendingBulkIncome = MutableStateFlow(4200L)
     val pendingBulkIncome = _pendingBulkIncome.asStateFlow()
+
+    private val _specialDayOverride = MutableStateFlow<SpecialDayTheme?>(null)
+    val specialDayOverride = _specialDayOverride.asStateFlow()
+
+    private val _claimedSpecialDayGifts = MutableStateFlow<Set<String>>(emptySet())
+    val claimedSpecialDayGifts = _claimedSpecialDayGifts.asStateFlow()
+
+    private val _treatedSpecialDayKeys = MutableStateFlow<Set<String>>(emptySet())
+    val treatedSpecialDayKeys = _treatedSpecialDayKeys.asStateFlow()
+
+    val activeSpecialDay: StateFlow<SpecialDayTheme> = combine(
+        _specialDayOverride,
+        _simDay,
+        profileState
+    ) { overrideTheme, day, pState ->
+        if (overrideTheme != null) {
+            overrideTheme
+        } else {
+            val hasSpouse = (pState as? ProfileUiState.Ready)?.profile?.spouseName?.isNotBlank() == true
+            detectSpecialDayForDate(simDay = day, hasSpouse = hasSpouse)
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, detectSpecialDayForDate())
 
 
     private var joystickX = 0f
@@ -2995,6 +3022,47 @@ class GameViewModel(
                 funGain = 26
                 msg = "${sim.name} ile romantik öpücük! ♥♥"
             }
+            SimInteraction.HOLIDAY_GREET -> {
+                val day = activeSpecialDay.value
+                fGain = if (day.isReligiousEid) 20 else 16
+                rGain = if (day.isRomanticDay && !sim.isChild) 24 else 0
+                socialGain = 30
+                funGain = 20
+                msg = when {
+                    day.isReligiousEid -> "${sim.name} ile bayramlaştın! İyi bayramlar!"
+                    day.isNationalHoliday -> "${sim.name} ile ${day.shortLabel} coşkusunu kutladın!"
+                    day.isRomanticDay -> "${sim.name}: ${day.shortLabel} kutlu olsun! ♥"
+                    day == SpecialDayTheme.BIRTHDAY -> "${sim.name} doğum gününü kutlayıp sarıldı!"
+                    else -> "${sim.name} ile özel günü kutladın!"
+                }
+            }
+            SimInteraction.HOLIDAY_GIFT -> {
+                val day = activeSpecialDay.value
+                val giftCost = 120L
+                if (profile.money < giftCost) {
+                    showToast("Özel hediye için $giftCost ₺ gerekli.", "#A84A35")
+                    return
+                }
+                fGain = 24
+                rGain = if (day.isRomanticDay && !sim.isChild) 28 else if (!sim.isChild) 8 else 0
+                socialGain = 32
+                funGain = 26
+                msg = when {
+                    day.isReligiousEid -> "${sim.name} adlı kişiye lokum ve bayram hediyesi verdin!"
+                    day.isRomanticDay -> "${sim.name} güllere ve hediyene bayıldı! ♥"
+                    day == SpecialDayTheme.BIRTHDAY -> "${sim.name} hediyen için teşekkür etti!"
+                    else -> "${sim.name} özel gün hediyeni çok beğendi!"
+                }
+                viewModelScope.launch {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "money" to (profile.money - giftCost).coerceAtLeast(0L),
+                            "reputation" to (profile.reputation + 8)
+                        )
+                    )
+                }
+            }
             SimInteraction.MARRY -> {
                 if (profile.spouseName.isNotBlank()) {
                     showToast("Zaten ${profile.spouseName} ile evlisin!", "#A84A35")
@@ -3336,7 +3404,8 @@ class GameViewModel(
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
         val mood = computeSimMood(profile, _activeActionLabel.value)
         val (moodBonusPct, moodLabel) = computeWritingMoodBonus(mood, _simMinuteOfDay.value)
-        val boostedQuality = (quality * (1f + moodBonusPct / 100f)).toInt().coerceIn(10, 100)
+        val holidayMult = activeSpecialDay.value.writingMultiplier
+        val boostedQuality = (quality * (1f + moodBonusPct / 100f) * holidayMult).toInt().coerceIn(10, 100)
         viewModelScope.launch {
             if (current.id.isBlank()) {
                 repository.createManuscript(
@@ -3538,11 +3607,13 @@ class GameViewModel(
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
         if (ms.signingEventDone) return
         viewModelScope.launch {
+            val holiday = activeSpecialDay.value
             val capacity = (ms.printRun.coerceAtLeast(250)) * ms.edition.coerceAtLeast(1)
-            val bonusSales = (75 + ms.quality * 2).coerceAtLeast(60)
+            val bonusSales = ((75 + ms.quality * 2) * holiday.salesMultiplier).roundToInt().coerceAtLeast(60)
             val newSold = (ms.copiesSold + bonusSales).coerceAtMost(capacity)
             val rate = if (ms.modeEnum() == PublisherMode.SELF) 0.70f else (ms.royaltyRate / 100f)
             val eventBonus = (bonusSales * ms.unitPrice * rate).toLong().coerceAtLeast(600L)
+            val repAdd = 18 + holiday.reputationBonus
             repository.updateManuscript(
                 ms.id,
                 mapOf(
@@ -3555,13 +3626,14 @@ class GameViewModel(
                 currentUserId,
                 mapOf(
                     "money" to (profile.money + eventBonus),
-                    "reputation" to (profile.reputation + 18),
-                    "readers" to (profile.readers + 65),
+                    "reputation" to (profile.reputation + repAdd),
+                    "readers" to (profile.readers + (65 * holiday.salesMultiplier).roundToInt()),
                     "socialNeed" to (profile.socialNeed + 22).coerceAtMost(100),
                     "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
                 )
             )
-            showToast("Moda imza günü büyük ilgi gördü! +$bonusSales satış · +$eventBonus ₺", "#C99A4E")
+            val holidaySuffix = if (holiday != SpecialDayTheme.NONE) " (${holiday.shortLabel} bonusu!)" else ""
+            showToast("Moda imza günü büyük ilgi gördü$holidaySuffix! +$bonusSales satış · +$eventBonus ₺", "#C99A4E")
         }
     }
 
@@ -5181,6 +5253,78 @@ class GameViewModel(
         val next = _gameSeason.value.next()
         _gameSeason.value = next
         showToast("Mevsim değişti: ${next.label}", next.accentHex)
+    }
+
+    fun selectSpecialDayOverride(theme: SpecialDayTheme?) {
+        _specialDayOverride.value = theme
+        val effective = activeSpecialDay.value
+        val label = when {
+            theme == null -> "Otomatik takvim modu: ${effective.shortLabel}"
+            theme == SpecialDayTheme.NONE -> "Özel gün süslemeleri kapatıldı."
+            else -> "${theme.title} önizlemesi aktif!"
+        }
+        showToast(label, effective.accentHex)
+    }
+
+    fun claimSpecialDayGift() {
+        val day = activeSpecialDay.value
+        if (day == SpecialDayTheme.NONE) return
+        val key = "${day.name}_${_simDay.value}"
+        if (key in _claimedSpecialDayGifts.value) {
+            showToast("Bu özel gün hediyesi zaten alındı.", "#2F6E7E")
+            return
+        }
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        _claimedSpecialDayGifts.value = _claimedSpecialDayGifts.value + key
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money + day.giftMoney),
+                    "reputation" to (profile.reputation + day.giftReputation),
+                    "readers" to (profile.readers + day.giftReaders),
+                    "funNeed" to (profile.funNeed + 18).coerceAtMost(100)
+                )
+            )
+            showToast("${day.giftLabel}: +${day.giftMoney} ₺ · +${day.giftReputation} İtibar · +${day.giftReaders} Okur", day.accentHex)
+        }
+    }
+
+    fun performSpecialDayTreat() {
+        val day = activeSpecialDay.value
+        if (day == SpecialDayTheme.NONE) return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val key = "${day.name}_${_simDay.value}"
+        _treatedSpecialDayKeys.value = _treatedSpecialDayKeys.value + key
+        _activeActionLabel.value = day.treatActionLabel
+        actionResetMs = System.currentTimeMillis() + 3000L
+        viewModelScope.launch {
+            val updates = mutableMapOf<String, Any>(
+                "socialNeed" to (profile.socialNeed + 28).coerceAtMost(100),
+                "funNeed" to (profile.funNeed + 30).coerceAtMost(100),
+                "energy" to (profile.energy + (if (day.isReligiousEid || day == SpecialDayTheme.YOUTH_DAY) 20 else 12)).coerceAtMost(100),
+                "hunger" to (profile.hunger + (if (day.isReligiousEid || day == SpecialDayTheme.BIRTHDAY || day.isRomanticDay) 30 else 8)).coerceAtMost(100),
+                "reputation" to (profile.reputation + (day.reputationBonus / 2).coerceAtLeast(6))
+            )
+            if (day == SpecialDayTheme.CHILDREN_AND_BOOK_DAY) {
+                val bookBonus = 450L
+                updates["money"] = profile.money + bookBonus
+                updates["readers"] = profile.readers + 55
+            }
+            repository.updateProfileFields(currentUserId, updates)
+            if (day.isRomanticDay && profile.spouseName.isNotBlank()) {
+                val spouse = liveNpcs.value.firstOrNull { it.role == SimRole.SPOUSE }
+                if (spouse != null) {
+                    repository.upsertSimRelationship(
+                        spouse.copy(
+                            romance = (spouse.romance + 18).coerceAtMost(100),
+                            friendship = (spouse.friendship + 10).coerceAtMost(100)
+                        )
+                    )
+                }
+            }
+            showToast(day.treatResultMessage, day.accentHex)
+        }
     }
 
     private fun showToast(text: String, hex: String = "#1B2A38") {

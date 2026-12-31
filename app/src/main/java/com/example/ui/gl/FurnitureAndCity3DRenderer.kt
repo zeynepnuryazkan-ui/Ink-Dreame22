@@ -18,6 +18,7 @@ import com.example.data.model.POOL_CENTER_Z
 import com.example.data.model.POOL_HALF_D
 import com.example.data.model.POOL_HALF_W
 import com.example.data.model.PlacedFurniture
+import com.example.data.model.SpecialDayTheme
 import com.example.data.model.StreetCatState
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehicleState
@@ -58,7 +59,8 @@ class FurnitureAndCity3DRenderer(
         vpMatrix: FloatArray,
         vehicles: List<VehicleState>,
         cats: List<StreetCatState>,
-        timeSec: Float
+        timeSec: Float,
+        specialDay: SpecialDayTheme = SpecialDayTheme.NONE
     ) {
         // Expansive Istanbul peninsula ground terrain (ends cleanly at beach shoreline z = 21.5)
         shader.drawMesh(
@@ -191,6 +193,197 @@ class FurnitureAndCity3DRenderer(
         // Animated 3D Istanbul Street Cats
         for (cat in cats) {
             drawStreetCat(vpMatrix, cat, timeSec)
+        }
+
+        // Special Day & Holiday 3D Decorations (no New Year/Christmas visuals)
+        if (specialDay != SpecialDayTheme.NONE) {
+            drawSpecialDayDecorations(vpMatrix, specialDay, timeSec)
+        }
+    }
+
+    private fun drawSpecialDayDecorations(
+        vpMatrix: FloatArray,
+        day: SpecialDayTheme,
+        timeSec: Float
+    ) {
+        val flagRed = floatArrayOf(0.84f, 0.11f, 0.16f, 1f)
+        val warmGold = floatArrayOf(0.96f, 0.78f, 0.34f, 1f)
+        val emeraldGlow = floatArrayOf(0.22f, 0.68f, 0.50f, 1f)
+        val roseGlow = floatArrayOf(0.92f, 0.42f, 0.58f, 1f)
+        val coralGlow = floatArrayOf(0.94f, 0.48f, 0.32f, 1f)
+        val tealGlow = floatArrayOf(0.24f, 0.74f, 0.78f, 1f)
+        val poleMat = floatArrayOf(0.82f, 0.68f, 0.32f, 1f)
+
+        val polePositions = arrayOf(
+            -7.6f to 8.1f,
+            7.6f to 8.1f,
+            -14.0f to 8.2f,
+            14.0f to 8.2f,
+            -4.2f to 13.4f,
+            4.2f to 13.4f,
+            -11.0f to -8.0f,
+            11.0f to -8.0f
+        )
+
+        // Flag poles / lantern posts around Moda sidewalk & pier entrance
+        for ((idx, pos) in polePositions.withIndex()) {
+            val px = pos.first
+            val pz = pos.second
+            shader.drawMesh(
+                meshes.cylinder, vpMatrix,
+                shader.buildModelMatrix(px, 2.2f, pz, sx = 0.10f, sy = 4.4f, sz = 0.10f),
+                poleMat, specular = 0.65f
+            )
+            shader.drawMesh(
+                meshes.sphere, vpMatrix,
+                shader.buildModelMatrix(px, 4.45f, pz, sx = 0.18f, sy = 0.18f, sz = 0.18f),
+                goldMat, specular = 0.85f, emission = 0.25f
+            )
+
+            if (day.isNationalHoliday) {
+                // Gently waving Turkish-style red banner with crisp white crescent/star accent
+                val wave = sin(timeSec * 3.1f + idx * 0.9f) * 9f
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(px + 0.68f, 3.85f, pz, rotYDeg = wave, sx = 1.24f, sy = 0.82f, sz = 0.04f),
+                    flagRed, specular = 0.08f
+                )
+                shader.drawMesh(
+                    meshes.sphere, vpMatrix,
+                    shader.buildModelMatrix(px + 0.56f, 3.85f, pz + 0.03f, rotYDeg = wave, sx = 0.30f, sy = 0.30f, sz = 0.03f),
+                    whiteMat, specular = 0.1f, emission = 0.08f
+                )
+                shader.drawMesh(
+                    meshes.sphere, vpMatrix,
+                    shader.buildModelMatrix(px + 0.64f, 3.85f, pz + 0.045f, rotYDeg = wave, sx = 0.23f, sy = 0.23f, sz = 0.03f),
+                    flagRed, specular = 0.08f
+                )
+                shader.drawMesh(
+                    meshes.sphere, vpMatrix,
+                    shader.buildModelMatrix(px + 0.84f, 3.85f, pz + 0.035f, rotYDeg = wave, sx = 0.11f, sy = 0.11f, sz = 0.03f),
+                    whiteMat, specular = 0.1f, emission = 0.12f
+                )
+            } else {
+                // Warm festive hanging lantern on each pole
+                val lanternCol = when {
+                    day == SpecialDayTheme.RAMADAN_EID -> if (idx % 2 == 0) warmGold else floatArrayOf(0.95f, 0.58f, 0.24f, 1f)
+                    day == SpecialDayTheme.SACRIFICE_EID -> if (idx % 2 == 0) emeraldGlow else warmGold
+                    day.isRomanticDay -> if (idx % 2 == 0) roseGlow else warmGold
+                    else -> when (idx % 4) {
+                        0 -> coralGlow
+                        1 -> tealGlow
+                        2 -> warmGold
+                        else -> roseGlow
+                    }
+                }
+                val glow = 0.48f + sin(timeSec * 2.4f + idx) * 0.16f
+                shader.drawMesh(
+                    meshes.sphere, vpMatrix,
+                    shader.buildModelMatrix(px + 0.25f, 3.85f, pz, sx = 0.36f, sy = 0.44f, sz = 0.36f),
+                    lanternCol, specular = 0.2f, emission = glow
+                )
+            }
+        }
+
+        // Overhead lantern & bunting arches spanning the home lot frontage and Moda street
+        val archSpecs = arrayOf(
+            floatArrayOf(-7.6f, 8.1f, 7.6f, 8.1f, 4.15f),
+            floatArrayOf(-4.2f, 13.4f, 4.2f, 13.4f, 4.10f)
+        )
+        for ((aIdx, arch) in archSpecs.withIndex()) {
+            val x1 = arch[0]; val z1 = arch[1]; val x2 = arch[2]; val z2 = arch[3]; val baseY = arch[4]
+            val steps = 11
+            for (i in 0..steps) {
+                val t = i.toFloat() / steps.toFloat()
+                val lx = x1 + (x2 - x1) * t
+                val lz = z1 + (z2 - z1) * t
+                val sag = sin(t * PI.toFloat()) * 0.65f
+                val ly = baseY - sag + sin(timeSec * 1.8f + i + aIdx) * 0.03f
+                val bulbCol = when {
+                    day.isNationalHoliday -> if (i % 2 == 0) flagRed else whiteMat
+                    day == SpecialDayTheme.RAMADAN_EID -> if (i % 2 == 0) warmGold else floatArrayOf(0.98f, 0.72f, 0.30f, 1f)
+                    day == SpecialDayTheme.SACRIFICE_EID -> if (i % 2 == 0) emeraldGlow else warmGold
+                    day.isRomanticDay -> if (i % 2 == 0) roseGlow else warmGold
+                    else -> when (i % 4) {
+                        0 -> coralGlow
+                        1 -> warmGold
+                        2 -> tealGlow
+                        else -> whiteMat
+                    }
+                }
+                val glow = if (day.isNationalHoliday && i % 2 == 0) 0.25f else 0.55f
+                shader.drawMesh(
+                    meshes.sphere, vpMatrix,
+                    shader.buildModelMatrix(lx, ly, lz, sx = 0.24f, sy = 0.24f, sz = 0.24f),
+                    bulbCol, specular = 0.2f, emission = glow
+                )
+            }
+        }
+
+        // Decorative glowing crescent lamp over Moda frontage during Ramazan & Kurban Eid
+        if (day.isReligiousEid) {
+            val pulse = 0.6f + sin(timeSec * 2.2f) * 0.18f
+            shader.drawMesh(
+                meshes.sphere, vpMatrix,
+                shader.buildModelMatrix(0f, 5.15f, 8.1f, sx = 0.92f, sy = 0.92f, sz = 0.14f),
+                warmGold, specular = 0.6f, emission = pulse
+            )
+            shader.drawMesh(
+                meshes.sphere, vpMatrix,
+                shader.buildModelMatrix(0.24f, 5.20f, 8.18f, sx = 0.72f, sy = 0.72f, sz = 0.14f),
+                floatArrayOf(0.14f, 0.20f, 0.30f, 1f), specular = 0.1f
+            )
+            shader.drawMesh(
+                meshes.sphere, vpMatrix,
+                shader.buildModelMatrix(0.66f, 5.25f, 8.1f, sx = 0.22f, sy = 0.22f, sz = 0.14f),
+                warmGold, specular = 0.7f, emission = pulse
+            )
+        }
+
+        // Soft floating rose-gold orbs over Marmara Sea on Valentine's / Anniversary
+        if (day.isRomanticDay) {
+            for (i in 0 until 10) {
+                val cycle = (timeSec * 0.22f + i * 0.11f) % 1f
+                val ox = -14f + i * 3.1f + sin(timeSec + i) * 0.6f
+                val oy = 1.6f + cycle * 9.5f
+                val oz = 24f + (i % 3) * 3.2f
+                val col = if (i % 2 == 0) roseGlow else warmGold
+                shader.drawMesh(
+                    meshes.sphere, vpMatrix,
+                    shader.buildModelMatrix(ox, oy, oz, sx = 0.34f, sy = 0.34f, sz = 0.34f),
+                    col, specular = 0.2f, emission = 0.65f
+                )
+            }
+        }
+
+        // Expanding celebratory firework bursts over Galata & Marmara skyline on national holidays
+        if (day.hasFireworks) {
+            val centers = arrayOf(
+                floatArrayOf(-12f, 17f, -26f),
+                floatArrayOf(11f, 19f, -24f),
+                floatArrayOf(0f, 18f, 34f)
+            )
+            for ((bIdx, c) in centers.withIndex()) {
+                val phase = (timeSec * 0.45f + bIdx * 0.33f) % 1f
+                val radius = 0.6f + phase * 4.2f
+                val sparkSize = (1f - phase * 0.75f) * 0.42f
+                val sparkCol = when (bIdx % 3) {
+                    0 -> flagRed
+                    1 -> whiteMat
+                    else -> warmGold
+                }
+                for (s in 0 until 8) {
+                    val ang = s * (PI.toFloat() * 2f / 8f)
+                    val sx = c[0] + cos(ang) * radius
+                    val sy = c[1] + sin(ang) * radius * 0.85f
+                    val sz = c[2] + sin(ang + bIdx) * 0.8f
+                    shader.drawMesh(
+                        meshes.sphere, vpMatrix,
+                        shader.buildModelMatrix(sx, sy, sz, sx = sparkSize, sy = sparkSize, sz = sparkSize),
+                        sparkCol, specular = 0.2f, emission = 0.9f
+                    )
+                }
+            }
         }
     }
 

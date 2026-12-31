@@ -25,6 +25,7 @@ import com.example.data.model.PlayerProfile
 import com.example.data.model.RoutineActivity
 import com.example.data.model.SimMood
 import com.example.data.model.SimNpcState
+import com.example.data.model.SpecialDayTheme
 import com.example.data.model.StreetCatState
 import com.example.data.model.TimeMood
 import com.example.data.model.VehicleKind
@@ -71,7 +72,8 @@ data class WorldRenderSnapshot(
     val timeSec: Float,
     val activeVehicleId: Int? = null,
     val activeVehicleKind: VehicleKind? = null,
-    val activeVehicleBob: Float = 0f
+    val activeVehicleBob: Float = 0f,
+    val specialDay: SpecialDayTheme = SpecialDayTheme.NONE
 )
 
 sealed interface RayPickResult {
@@ -120,7 +122,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
 
     override fun onDrawFrame(gl: GL10?) {
         val snap = snapshot ?: return
-        val (skyR, skyG, skyB, sunDir, sunCol, skyAmb, gndAmb) = lightingForTime(snap.timeMood)
+        val (skyR, skyG, skyB, sunDir, sunCol, skyAmb, gndAmb) = lightingForTime(snap.timeMood, snap.specialDay)
 
         GLES20.glClearColor(skyR, skyG, skyB, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
@@ -180,7 +182,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         )
 
         // 1. Open world city, bay, beach, streets, venues, Galata Tower, trees, vehicles & street cats
-        envRenderer.drawEnvironment(vpMatrix, snap.vehicles, snap.cats, snap.timeSec)
+        envRenderer.drawEnvironment(vpMatrix, snap.vehicles, snap.cats, snap.timeSec, snap.specialDay)
 
         // 2. Player's 10x8 Sims 4 lot, floor tiles, walls, doors, windows
         val floorStyle = HomeFloorStyle.entries.firstOrNull { it.name == snap.profile.homeFloorStyle } ?: HomeFloorStyle.OAK_PARQUET
@@ -519,27 +521,38 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         val skyAmb: FloatArray, val gndAmb: FloatArray
     )
 
-    private fun lightingForTime(mood: TimeMood): LightEnv = when (mood) {
-        TimeMood.MORNING -> LightEnv(
-            0.60f, 0.80f, 0.94f,
-            floatArrayOf(0.55f, 0.82f, 0.42f),
-            floatArrayOf(1.00f, 0.97f, 0.90f),
-            floatArrayOf(0.68f, 0.82f, 0.98f),
-            floatArrayOf(0.46f, 0.42f, 0.36f)
-        )
-        TimeMood.GOLDEN -> LightEnv(
-            0.86f, 0.64f, 0.50f,
-            floatArrayOf(-0.68f, 0.45f, 0.58f),
-            floatArrayOf(1.00f, 0.74f, 0.48f),
-            floatArrayOf(0.84f, 0.64f, 0.68f),
-            floatArrayOf(0.42f, 0.32f, 0.28f)
-        )
-        TimeMood.NIGHT -> LightEnv(
-            0.10f, 0.14f, 0.24f,
-            floatArrayOf(0.35f, 0.76f, -0.52f),
-            floatArrayOf(0.46f, 0.54f, 0.76f),
-            floatArrayOf(0.24f, 0.30f, 0.46f),
-            floatArrayOf(0.16f, 0.16f, 0.22f)
-        )
+    private fun lightingForTime(mood: TimeMood, specialDay: SpecialDayTheme = SpecialDayTheme.NONE): LightEnv {
+        val base = when (mood) {
+            TimeMood.MORNING -> LightEnv(
+                0.60f, 0.80f, 0.94f,
+                floatArrayOf(0.55f, 0.82f, 0.42f),
+                floatArrayOf(1.00f, 0.97f, 0.90f),
+                floatArrayOf(0.68f, 0.82f, 0.98f),
+                floatArrayOf(0.46f, 0.42f, 0.36f)
+            )
+            TimeMood.GOLDEN -> LightEnv(
+                0.86f, 0.64f, 0.50f,
+                floatArrayOf(-0.68f, 0.45f, 0.58f),
+                floatArrayOf(1.00f, 0.74f, 0.48f),
+                floatArrayOf(0.84f, 0.64f, 0.68f),
+                floatArrayOf(0.42f, 0.32f, 0.28f)
+            )
+            TimeMood.NIGHT -> LightEnv(
+                0.10f, 0.14f, 0.24f,
+                floatArrayOf(0.35f, 0.76f, -0.52f),
+                floatArrayOf(0.46f, 0.54f, 0.76f),
+                floatArrayOf(0.24f, 0.30f, 0.46f),
+                floatArrayOf(0.16f, 0.16f, 0.22f)
+            )
+        }
+        return when {
+            specialDay.isRomanticDay && mood != TimeMood.NIGHT ->
+                base.copy(r = (base.r + 0.08f).coerceAtMost(1f), g = (base.g - 0.02f).coerceAtLeast(0f), b = (base.b + 0.03f).coerceAtMost(1f))
+            specialDay.isReligiousEid && mood == TimeMood.GOLDEN ->
+                base.copy(r = (base.r + 0.05f).coerceAtMost(1f), g = (base.g + 0.04f).coerceAtMost(1f))
+            specialDay.isNationalHoliday && mood == TimeMood.NIGHT ->
+                base.copy(r = (base.r + 0.05f).coerceAtMost(1f), g = (base.g + 0.02f).coerceAtMost(1f), b = (base.b + 0.04f).coerceAtMost(1f))
+            else -> base
+        }
     }
 }
