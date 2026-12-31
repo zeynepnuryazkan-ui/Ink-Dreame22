@@ -1,0 +1,4765 @@
+package com.example.ui
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.LocalInkDreamsRepository
+import com.example.data.remote.LanMultiplayerManager
+import com.example.data.model.CameraMode
+import com.example.data.model.ChatMessage
+import com.example.data.model.DistrictVenue
+import com.example.data.model.EditorPersonality
+import com.example.data.model.FurnitureKind
+import com.example.data.model.GameToast
+import com.example.data.model.GameSeason
+import com.example.data.model.RealEstateType
+import com.example.data.model.LuxuryVehicleType
+import com.example.data.model.BusinessIndustry
+import com.example.data.model.MeetingChoice
+import com.example.data.model.MeetingDialogueLine
+import com.example.data.model.MeetingStep
+import com.example.data.model.HOME_GRID_COLS
+import com.example.data.model.HOME_GRID_ROWS
+import com.example.data.model.HOME_LOT_CENTER_X
+import com.example.data.model.HOME_LOT_CENTER_Z
+import com.example.data.model.HomeFloorStyle
+import com.example.data.model.HomeWallSegment
+import com.example.data.model.HomeWallStyle
+import com.example.data.model.InventoryCategory
+import com.example.data.model.InventoryItem
+import com.example.data.model.LiteraryBackground
+import com.example.data.model.Manuscript
+import com.example.data.model.OfflineSummary
+import com.example.data.model.PlacedFurniture
+import com.example.data.model.PlayerPresence
+import com.example.data.model.PlayerProfile
+import com.example.data.model.PublisherHouse
+import com.example.data.model.PublisherMode
+import com.example.data.model.PublishingStage
+import com.example.data.model.RingOption
+import com.example.data.model.RoomPreset
+import com.example.data.model.RoutineActivity
+import com.example.data.model.SavedCharacter
+import com.example.data.model.ShowcaseBook
+import com.example.data.model.SignableAuthor
+import com.example.data.model.SimAspiration
+import com.example.data.model.SimCareer
+import com.example.data.model.SimNpcState
+import com.example.data.model.SimRole
+import com.example.data.model.SimSpeed
+import com.example.data.model.SimTrait
+import com.example.data.model.SocialEvent
+import com.example.data.model.StreetCatState
+import com.example.data.model.TURKISH_PUBLISHERS
+import com.example.data.model.TimeMood
+import com.example.data.model.ActiveVehicleSession
+import com.example.data.model.FerryPhase
+import com.example.data.model.FerryRoute
+import com.example.data.model.VehicleKind
+import com.example.data.model.VehiclePrompt
+import com.example.data.model.VehicleState
+import com.example.data.model.PublisherMeetingState
+import com.example.data.model.AppellateOutcome
+import com.example.data.model.CourtCase
+import com.example.data.model.CourtCaseChoice
+import com.example.data.model.CourtMinutesEntry
+import com.example.data.model.CourthouseRole
+import com.example.data.model.CourthouseSessionState
+import com.example.data.model.FRONT_DOOR_X
+import com.example.data.model.FRONT_PORCH_X
+import com.example.data.model.FRONT_PORCH_Z
+import com.example.data.model.FRONT_SIDEWALK_Z
+import com.example.data.model.ISTANBUL_COURT_CASES
+import com.example.data.model.JudicialRank
+import com.example.data.model.POOL_CENTER_X
+import com.example.data.model.POOL_CENTER_Z
+import com.example.data.model.TrialStage
+import com.example.data.model.WitnessQuestion
+import com.example.data.model.buildDynamicCourtCases
+import com.example.data.model.VISUAL_NOVEL_STORIES
+import com.example.data.model.VenueId
+import com.example.data.model.VisualNovelUiState
+import com.example.data.model.VnChoice
+import com.example.data.model.WallKind
+import com.example.data.model.WallOrientation
+import com.example.data.model.WallVisibilityMode
+import com.example.data.model.WorldTapTarget
+import com.example.data.model.computeSimMood
+import com.example.data.model.computeWritingMoodBonus
+import com.example.data.model.doesLineCrossBox
+import com.example.data.model.furnitureFrontSpot
+import com.example.data.model.homeGridToWorld
+import com.example.data.model.homeTierSpecFor
+import com.example.data.model.isInsideHouse
+import com.example.data.model.resolveFurnitureCollision
+import com.example.data.model.resolveWallCollision
+import com.example.data.model.wallEdgeWorldCenter
+import com.example.data.remote.CloudMultiplayerRepository
+import com.example.ui.audio.VehicleAudioPlayer
+import com.example.ui.gl.RayPickResult
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+
+sealed interface ProfileUiState {
+    data object Loading : ProfileUiState
+    data object NeedsCharacterCreation : ProfileUiState
+    data class Ready(val profile: PlayerProfile) : ProfileUiState
+    data class Error(val message: String) : ProfileUiState
+}
+
+enum class ActivePanel {
+    NONE,
+    WRITING_DESK,
+    PUBLISHING,
+    SOCIAL,
+    SHOWCASE,
+    JEWELER,
+    WORLD_MAP,
+    PUBLISHER_MEETING,
+    COURTHOUSE,
+    HOSPITAL,
+    PHARMACY,
+    CINEMA,
+    VISUAL_NOVEL,
+    EXPANSION,
+    CHARACTER_STUDIO
+}
+
+enum class HudDrawerTab(val label: String) {
+    NONE(""),
+    NEEDS("İhtiyaçlar"),
+    CAREER("Kariyer"),
+    RELATIONS("İlişkiler"),
+    INVENTORY("Envanter"),
+    BUILD("İnşa & Al")
+}
+
+enum class BuildTool(val label: String) {
+    FURNITURE("Mobilya"),
+    WALL_SOLID("Duvar"),
+    WALL_DOOR("Kapı"),
+    WALL_WINDOW("Pencere"),
+    ROOM_PRESET("Hazır Oda"),
+    BULLDOZE("Kaldır")
+}
+
+enum class SimInteraction(val label: String) {
+    GREET("Selam Ver"),
+    CHAT("Sohbet Et"),
+    JOKE("Şaka Yap"),
+    COMPLIMENT("İltifat Et"),
+    FLIRT("Flört Et"),
+    KISS("Öp"),
+    MARRY("Evlen ♥"),
+    HAVE_CHILD("Çocuk Sahibi Ol")
+}
+
+class GameViewModel(
+    private val repository: LocalInkDreamsRepository,
+    val currentUserId: String,
+    private val cloudRepository: CloudMultiplayerRepository? = null,
+    private val lanManager: LanMultiplayerManager? = null
+) : ViewModel() {
+
+    val isCloudConnected: Boolean
+        get() = cloudRepository != null
+
+    val lanEndpoint: StateFlow<String> = lanManager?.localEndpoint ?: MutableStateFlow("")
+    val lanPeerCount: StateFlow<Int> = lanManager?.connectedPeerCount ?: MutableStateFlow(0)
+
+    private var isSigningOut = false
+    private var lastCloudPresenceSyncMs = 0L
+    private var lastCloudProfileSyncMs = 0L
+    private var lastCloudPosX = Float.NaN
+    private var lastCloudPosZ = Float.NaN
+    private var lastLanPresenceSyncMs = 0L
+    private var lastLanPosX = Float.NaN
+    private var lastLanPosZ = Float.NaN
+    private var cloudSyncJob: Job? = null
+    private val seenLanEventKeys = HashSet<String>()
+    private val seenCloudEventKeys = HashSet<String>()
+
+    val profileState: StateFlow<ProfileUiState> = repository.observeProfile(currentUserId)
+        .map<PlayerProfile?, ProfileUiState> { profile ->
+            if (profile == null) ProfileUiState.NeedsCharacterCreation
+            else ProfileUiState.Ready(profile)
+        }
+        .catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Profile flow error", error)
+            emit(ProfileUiState.Error(error.message ?: "Profil yüklenemedi."))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), ProfileUiState.Loading)
+
+    val homeFurniture: StateFlow<List<PlacedFurniture>> = repository.observeHomeFurniture(currentUserId)
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val homeWalls: StateFlow<List<HomeWallSegment>> = repository.observeHomeWalls(currentUserId)
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val simRelationships: StateFlow<List<SimNpcState>> = repository.observeSimRelationships(currentUserId)
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val inventoryItems: StateFlow<List<InventoryItem>> = repository.observeInventory(currentUserId)
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val manuscripts: StateFlow<List<Manuscript>> = repository.observeManuscripts(currentUserId)
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val savedCharacters: StateFlow<List<SavedCharacter>> = repository.observeSavedCharacters(currentUserId)
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val remotePlayersFlow = (cloudRepository?.observeOnlinePlayers() ?: flowOf(emptyList()))
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Cloud presence stream warning", firestoreError ?: error)
+            emit(emptyList())
+        }
+
+    private val remoteChatFlow = (cloudRepository?.observeChatMessages() ?: flowOf(emptyList()))
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Cloud chat stream warning", firestoreError ?: error)
+            emit(emptyList())
+        }
+
+    private val remoteShowcaseFlow = (cloudRepository?.observeShowcaseBooks() ?: flowOf(emptyList()))
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Cloud showcase stream warning", firestoreError ?: error)
+            emit(emptyList())
+        }
+
+    private val remoteSocialEventsFlow = (cloudRepository?.observeSocialEvents() ?: flowOf(emptyList()))
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Cloud social events stream warning", firestoreError ?: error)
+            emit(emptyList())
+        }
+
+    private val lanPlayersFlow = lanManager?.peerPresences ?: flowOf(emptyList())
+    private val lanChatFlow = lanManager?.peerChatMessages ?: flowOf(emptyList())
+    private val lanEventsFlow = lanManager?.peerSocialEvents ?: flowOf(emptyList())
+
+    val onlinePlayers: StateFlow<List<PlayerPresence>> = combine(
+        repository.observeOnlinePresence(),
+        remotePlayersFlow,
+        lanPlayersFlow
+    ) { local, remote, lanPeers ->
+        val merged = LinkedHashMap<String, PlayerPresence>()
+        remote.forEach { if (it.userId.isNotBlank()) merged[it.userId] = it }
+        lanPeers.forEach { if (it.userId.isNotBlank() && !merged.containsKey(it.userId)) merged[it.userId] = it }
+        local.forEach { if (it.userId.isNotBlank() && !merged.containsKey(it.userId)) merged[it.userId] = it }
+        merged.values.toList()
+    }
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val chatMessages: StateFlow<List<ChatMessage>> = combine(
+        repository.observeChatMessages(),
+        remoteChatFlow,
+        lanChatFlow
+    ) { local, remote, lanChat ->
+        val merged = LinkedHashMap<String, ChatMessage>()
+        local.forEach { merged[it.id] = it }
+        remote.forEach { merged[it.id] = it }
+        lanChat.forEach { merged[it.id] = it }
+        merged.values.sortedBy { it.createdAtMs }.takeLast(60)
+    }
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val socialEvents: StateFlow<List<SocialEvent>> = combine(
+        repository.observeSocialEvents(currentUserId),
+        lanEventsFlow,
+        remoteSocialEventsFlow
+    ) { local, lanEvents, cloudEvents ->
+        val merged = LinkedHashMap<String, SocialEvent>()
+        local.forEach { merged[it.id] = it }
+        lanEvents.forEach { ev ->
+            val existing = merged[ev.id]
+            if (existing == null || ev.updatedAtMs >= existing.updatedAtMs) {
+                merged[ev.id] = ev
+            }
+        }
+        cloudEvents.forEach { ev ->
+            val existing = merged[ev.id]
+            if (existing == null || ev.updatedAtMs >= existing.updatedAtMs) {
+                merged[ev.id] = ev
+            }
+        }
+        merged.values.sortedByDescending { it.updatedAtMs }
+    }
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val showcaseBooks: StateFlow<List<ShowcaseBook>> = combine(
+        repository.observeShowcaseBooks(),
+        remoteShowcaseFlow
+    ) { local, remote ->
+        val merged = LinkedHashMap<String, ShowcaseBook>()
+        remote.forEach { merged[it.id] = it }
+        local.forEach { if (!merged.containsKey(it.id)) merged[it.id] = it }
+        merged.values.sortedByDescending { it.copiesSold }
+    }
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val _isCreatingCharacter = MutableStateFlow(false)
+    val isCreatingCharacter = _isCreatingCharacter.asStateFlow()
+
+    private val _creatorError = MutableStateFlow<String?>(null)
+    val creatorError = _creatorError.asStateFlow()
+
+    // Live 3D Player Transform & Pose
+    private val _playerX = MutableStateFlow(0f)
+    val playerX = _playerX.asStateFlow()
+
+    private val _playerZ = MutableStateFlow(5.5f)
+    val playerZ = _playerZ.asStateFlow()
+
+    private val _playerFacing = MutableStateFlow(0f)
+    val playerFacing = _playerFacing.asStateFlow()
+
+    private val _walkPhase = MutableStateFlow(0f)
+    val walkPhase = _walkPhase.asStateFlow()
+
+    private val _isMoving = MutableStateFlow(false)
+    val isMoving = _isMoving.asStateFlow()
+
+    private val _isSprinting = MutableStateFlow(false)
+    val isSprinting = _isSprinting.asStateFlow()
+
+    private val _isSeated = MutableStateFlow(false)
+    val isSeated = _isSeated.asStateFlow()
+
+    private val _isSleeping = MutableStateFlow(false)
+    val isSleeping = _isSleeping.asStateFlow()
+
+    private val _activeActionLabel = MutableStateFlow<String?>(null)
+    val activeActionLabel = _activeActionLabel.asStateFlow()
+
+    // 3D Camera (Isometric / TPS / CloseUp + 360° Yaw + Pitch + Zoom)
+    private val _cameraMode = MutableStateFlow(CameraMode.ISOMETRIC)
+    val cameraMode = _cameraMode.asStateFlow()
+
+    private val _cameraYaw = MutableStateFlow(0.45f)
+    val cameraYaw = _cameraYaw.asStateFlow()
+
+    private val _cameraPitchOffset = MutableStateFlow(0f)
+    val cameraPitchOffset = _cameraPitchOffset.asStateFlow()
+
+    private val _cameraZoom = MutableStateFlow(1.0f)
+    val cameraZoom = _cameraZoom.asStateFlow()
+
+    private val _wallVisibility = MutableStateFlow(WallVisibilityMode.CUTAWAY)
+    val wallVisibility = _wallVisibility.asStateFlow()
+
+    // Sim Clock & World Time
+    private val _worldTime = MutableStateFlow(0f)
+    val worldTime = _worldTime.asStateFlow()
+
+    private val _simDay = MutableStateFlow(1)
+    val simDay = _simDay.asStateFlow()
+
+    private val _simMinuteOfDay = MutableStateFlow(9 * 60 + 30)
+    val simMinuteOfDay = _simMinuteOfDay.asStateFlow()
+
+    private val _timeMood = MutableStateFlow(TimeMood.MORNING)
+    val timeMood = _timeMood.asStateFlow()
+
+    private val _simSpeed = MutableStateFlow(SimSpeed.NORMAL)
+    val simSpeed = _simSpeed.asStateFlow()
+
+    // Autonomous Live NPC Positions (cloned and animated smoothly each frame)
+    private val _liveNpcs = MutableStateFlow<List<SimNpcState>>(emptyList())
+    val liveNpcs = _liveNpcs.asStateFlow()
+
+    // Roaming 3D Istanbul Street Cats
+    private val _liveCats = MutableStateFlow(
+        listOf(
+            StreetCatState("cat_tarçın", "Tarçın", "#D88A42", -15.0f, -11.2f),
+            StreetCatState("cat_pamuk", "Pamuk", "#F3EFE8", -17.5f, 12.2f),
+            StreetCatState("cat_duman", "Duman", "#6C727A", -2.2f, 6.8f),
+            StreetCatState("cat_zeytin", "Zeytin", "#26282C", 1.8f, 18.2f)
+        )
+    )
+    val liveCats = _liveCats.asStateFlow()
+
+    // Publisher Boardroom Meeting & Royalty Negotiation State
+    private val _publisherMeeting = MutableStateFlow<PublisherMeetingState?>(null)
+    val publisherMeeting = _publisherMeeting.asStateFlow()
+
+    // Sims 4 Bottom HUD Drawer & Build Mode States
+    private val _activeDrawer = MutableStateFlow(HudDrawerTab.NONE)
+    val activeDrawer = _activeDrawer.asStateFlow()
+
+    private val _isBuildMode = MutableStateFlow(false)
+    val isBuildMode = _isBuildMode.asStateFlow()
+
+    private val _buildTool = MutableStateFlow(BuildTool.FURNITURE)
+    val buildTool = _buildTool.asStateFlow()
+
+    private val _selectedBuildKind = MutableStateFlow(FurnitureKind.SOFA)
+    val selectedBuildKind = _selectedBuildKind.asStateFlow()
+
+    private val _selectedRoomPreset = MutableStateFlow(RoomPreset.BEDROOM)
+    val selectedRoomPreset = _selectedRoomPreset.asStateFlow()
+
+    private val _buildRotation = MutableStateFlow(0)
+    val buildRotation = _buildRotation.asStateFlow()
+
+    private val _selectedFurnitureId = MutableStateFlow<String?>(null)
+    val selectedFurnitureId = _selectedFurnitureId.asStateFlow()
+
+    private val _movingFurnitureId = MutableStateFlow<String?>(null)
+    val movingFurnitureId = _movingFurnitureId.asStateFlow()
+
+    private val _pendingInventoryPlace = MutableStateFlow<InventoryItem?>(null)
+    val pendingInventoryPlace = _pendingInventoryPlace.asStateFlow()
+
+    // Interactive World Popups & Panels
+    private val _worldTapTarget = MutableStateFlow<WorldTapTarget?>(null)
+    val worldTapTarget = _worldTapTarget.asStateFlow()
+
+    private val _activePanel = MutableStateFlow(ActivePanel.NONE)
+    val activePanel = _activePanel.asStateFlow()
+
+    private val _activeDeskVenue = MutableStateFlow(VenueId.STUDIO)
+    val activeDeskVenue = _activeDeskVenue.asStateFlow()
+
+    private val _activeManuscript = MutableStateFlow<Manuscript?>(null)
+    val activeManuscript = _activeManuscript.asStateFlow()
+
+    private val _offlineSummary = MutableStateFlow<OfflineSummary?>(null)
+    val offlineSummary = _offlineSummary.asStateFlow()
+
+    private val _toast = MutableStateFlow<GameToast?>(null)
+    val toast = _toast.asStateFlow()
+
+    private val _activeVehicleSession = MutableStateFlow<ActiveVehicleSession?>(null)
+    val activeVehicleSession = _activeVehicleSession.asStateFlow()
+
+    private val _vehiclePrompt = MutableStateFlow<VehiclePrompt?>(null)
+    val vehiclePrompt = _vehiclePrompt.asStateFlow()
+
+    // Continuous Istanbul Traffic: Taxis, Cars, Nostalgic Kadıköy–Moda Tram & 2 Bosphorus Ferries
+    // All road/rail lanes are strictly outside HOME_LOT (X ∈ [-8.25, 8.25], Z ∈ [-6.6, 6.6]) and all venues.
+    val vehicles = listOf(
+        VehicleState(1, VehicleKind.TAXI, -24f, 9.6f, -62f, 62f, 1f, 7.6f, "#F2BE22"),
+        VehicleState(2, VehicleKind.CAR, 8f, 9.6f, -62f, 62f, 1f, 9.2f, "#F4F5F7"),
+        VehicleState(3, VehicleKind.CAR, 32f, -24.5f, -62f, 62f, -1f, 8.4f, "#C83E3B"),
+        VehicleState(4, VehicleKind.TAXI, -12f, -10.8f, -62f, 62f, -1f, 8.8f, "#F2BE22"),
+        VehicleState(5, VehicleKind.CAR, -11.4f, -14f, -33.5f, 10.2f, 1f, 7.2f, "#2F6E7E", axisZ = true),
+        VehicleState(6, VehicleKind.CAR, 11.4f, 6f, -33.5f, 10.2f, -1f, 8.0f, "#EAECEF", axisZ = true),
+        VehicleState(7, VehicleKind.TRAM, -18f, 11.7f, -60f, 60f, 1f, 5.4f, "#B8292F"),
+        VehicleState(8, VehicleKind.FERRY, 0f, 30.8f, -68f, 68f, 1f, 3.6f, "#FAF6EE"),
+        VehicleState(9, VehicleKind.FERRY, 28f, 44.0f, -68f, 68f, -1f, 4.1f, "#EBF2F5")
+    )
+
+    // Courthouse Judge Trials & Branching Visual Novel Engine
+    private val _courthouseSession = MutableStateFlow<CourthouseSessionState?>(null)
+    val courthouseSession = _courthouseSession.asStateFlow()
+
+    private val _solvedCasesCount = MutableStateFlow(0)
+    val solvedCasesCount = _solvedCasesCount.asStateFlow()
+
+    private val _judgePoints = MutableStateFlow(0)
+    private val _appealsAffirmed = MutableStateFlow(0)
+    private val _appealsOverturned = MutableStateFlow(0)
+    private val _courtMinutesArchive = MutableStateFlow<List<CourtMinutesEntry>>(emptyList())
+
+    private val _visualNovelState = MutableStateFlow(
+        VisualNovelUiState(
+            selectedStoryId = VISUAL_NOVEL_STORIES.first().id,
+            currentNodeId = VISUAL_NOVEL_STORIES.first().startNodeId
+        )
+    )
+    val visualNovelState = _visualNovelState.asStateFlow()
+
+    private val _gameSeason = MutableStateFlow(com.example.data.model.GameSeason.SPRING)
+    val gameSeason = _gameSeason.asStateFlow()
+
+    private val _ownedRealEstate = MutableStateFlow<List<String>>(listOf("VILLA"))
+    val ownedRealEstate = _ownedRealEstate.asStateFlow()
+
+    private val _ownedVehicles = MutableStateFlow<List<String>>(listOf("SPORTS_CAR"))
+    val ownedVehicles = _ownedVehicles.asStateFlow()
+
+    private val _ownedBusinesses = MutableStateFlow<List<String>>(listOf("HOTELIER"))
+    val ownedBusinesses = _ownedBusinesses.asStateFlow()
+
+    private val _pendingBulkIncome = MutableStateFlow(4200L)
+    val pendingBulkIncome = _pendingBulkIncome.asStateFlow()
+
+
+    private var joystickX = 0f
+    private var joystickY = 0f
+    private var driveThrottleInput = 0f   // -1f (brake/reverse) .. +1f (gas)
+    private var driveSteerInput = 0f      // -1f (left) .. +1f (right)
+    private var ferryPhaseElapsed = 0f
+    private var ferrySeagullCooldown = 0f
+    private var lastAutoHornMs = 0L
+    private var taxiDistanceAccum = 0f
+    private var walkTarget: Pair<Float, Float>? = null
+    private var pendingSubWaypoint: Pair<Float, Float>? = null
+    private var pendingFurnitureUse: PlacedFurniture? = null
+    private var pendingSimInteract: Pair<SimNpcState, SimInteraction>? = null
+    private var pendingVenueInteract: DistrictVenue? = null
+    private var playerStuckTimer = 0f
+    private var publishingTickAccum = 0f
+    private var lastPositionSynced = false
+    private var spouseWealthHydrated = false
+    private var needsTickCounter = 0
+    private var lastNeedsDecayMs = System.currentTimeMillis()
+    private var lastWorkTickMs = System.currentTimeMillis()
+    private var lastClockTickMs = System.currentTimeMillis()
+    private var actionResetMs = 0L
+
+    init {
+        lanManager?.start()
+        viewModelScope.launch {
+            repository.ensureWorldSeeded()
+            repository.ensureStarterHomeSeeded(currentUserId)
+            repository.ensureSimRelationshipsSeeded(currentUserId)
+        }
+        viewModelScope.launch {
+            simRelationships.collect { dbNpcs ->
+                val currentById = _liveNpcs.value.associateBy { it.npcId }
+                _liveNpcs.value = dbNpcs.map { db ->
+                    val existing = currentById[db.npcId]
+                    if (existing != null) {
+                        db.copy(posX = existing.posX, posZ = existing.posZ, facing = existing.facing)
+                    } else db
+                }
+            }
+        }
+        viewModelScope.launch {
+            lanEventsFlow.collect { events ->
+                for (ev in events) {
+                    val key = "${ev.id}:${ev.status}"
+                    if (!seenLanEventKeys.add(key)) continue
+                    repository.upsertSocialEvent(ev)
+                    if (ev.toUid == currentUserId && ev.status == "PENDING") {
+                        val label = when (ev.eventType) {
+                            "MARRIAGE_PROPOSAL" -> "evlilik teklifi gönderdi ♥"
+                            "COFFEE_GIFT" -> "sana kahve ikram etti ☕"
+                            else -> "arkadaşlık isteği gönderdi"
+                        }
+                        showToast("${ev.fromName} $label", "#2F6E7E")
+                    } else if (ev.fromUid == currentUserId && ev.status == "ACCEPTED" && ev.eventType == "MARRIAGE_PROPOSAL") {
+                        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+                        if (profile != null && profile.spouseName.isBlank()) {
+                            repository.updateProfileFields(
+                                currentUserId,
+                                mapOf(
+                                    "spouseName" to ev.toName,
+                                    "spouseUid" to ev.toUid,
+                                    "weddingVenue" to ev.venueName,
+                                    "reputation" to (profile.reputation + 15)
+                                )
+                            )
+                            showToast("${ev.toName} evlilik teklifini kabul etti! ♥", "#C86475")
+                        }
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            remoteSocialEventsFlow.collect { events ->
+                for (ev in events) {
+                    val key = "${ev.id}:${ev.status}"
+                    if (!seenCloudEventKeys.add(key)) continue
+                    repository.upsertSocialEvent(ev)
+                    if (ev.toUid == currentUserId && ev.status == "PENDING") {
+                        val label = when (ev.eventType) {
+                            "MARRIAGE_PROPOSAL" -> "evlilik teklifi gönderdi ♥"
+                            "COFFEE_GIFT" -> "sana kahve ikram etti ☕"
+                            else -> "arkadaşlık isteği gönderdi"
+                        }
+                        showToast("${ev.fromName} $label", "#2F6E7E")
+                    } else if (ev.fromUid == currentUserId && ev.status == "ACCEPTED" && ev.eventType == "MARRIAGE_PROPOSAL") {
+                        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+                        if (profile != null && profile.spouseName.isBlank()) {
+                            repository.updateProfileFields(
+                                currentUserId,
+                                mapOf(
+                                    "spouseName" to ev.toName,
+                                    "spouseUid" to ev.toUid,
+                                    "weddingVenue" to ev.venueName,
+                                    "reputation" to (profile.reputation + 15)
+                                )
+                            )
+                            showToast("${ev.toName} evlilik teklifini kabul etti! ♥", "#C86475")
+                        }
+                    }
+                }
+            }
+        }
+        cloudRepository?.let { cloud ->
+            viewModelScope.launch {
+                cloud.observeSavedCharacters()
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        Log.w(TAG, "Cloud saved characters stream warning", firestoreError ?: error)
+                        emit(emptyList())
+                    }
+                    .collect { cloudChars ->
+                        for (ch in cloudChars) {
+                            repository.upsertSavedCharacterFromCloud(ch)
+                        }
+                    }
+            }
+        }
+        observeInitialProfileLoad()
+        startWorldLoop()
+    }
+
+    private fun observeInitialProfileLoad() {
+        viewModelScope.launch {
+            profileState.collect { state ->
+                if (state is ProfileUiState.Ready) {
+                    if (!lastPositionSynced) {
+                        _playerX.value = state.profile.posX.toFloat()
+                        _playerZ.value = state.profile.posZ.toFloat()
+                        _playerFacing.value = state.profile.facing.toFloat()
+                        lastPositionSynced = true
+                    }
+                    if (!spouseWealthHydrated && state.profile.spouseName.isNotBlank() && state.profile.spouseMoney == 0L) {
+                        spouseWealthHydrated = true
+                        val seedWealth = defaultSpouseWealthFor(state.profile.spouseUid, state.profile.spouseName)
+                        repository.updateProfileFields(currentUserId, mapOf("spouseMoney" to seedWealth))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startWorldLoop() {
+        viewModelScope.launch {
+            var lastFrameMs = System.currentTimeMillis()
+            while (true) {
+                val now = System.currentTimeMillis()
+                val rawDt = ((now - lastFrameMs) / 1000f).coerceIn(0.01f, 0.08f)
+                lastFrameMs = now
+                val speedMul = _simSpeed.value.multiplier
+                val simDt = rawDt * speedMul
+                _worldTime.value += rawDt
+
+                if (actionResetMs > 0L && now >= actionResetMs) {
+                    actionResetMs = 0L
+                    _isSleeping.value = false
+                    _activeActionLabel.value = null
+                    if (_activePanel.value != ActivePanel.WRITING_DESK) {
+                        _isSeated.value = false
+                    }
+                }
+
+                // Sim Clock (1 Sim minute every ~0.85s at 1x)
+                val clockStepMs = (850f / speedMul.coerceAtLeast(0.5f)).toLong()
+                if (speedMul > 0f && now - lastClockTickMs > clockStepMs) {
+                    lastClockTickMs = now
+                    val nextMin = _simMinuteOfDay.value + 1
+                    if (nextMin >= 1440) {
+                        _simMinuteOfDay.value = 0
+                        val nextDay = _simDay.value + 1
+                        _simDay.value = nextDay
+                        onNewSimDay(nextDay)
+                    } else {
+                        _simMinuteOfDay.value = nextMin
+                    }
+                    val hour = _simMinuteOfDay.value / 60
+                    _timeMood.value = when (hour) {
+                        in 6..16 -> TimeMood.MORNING
+                        in 17..20 -> TimeMood.GOLDEN
+                        else -> TimeMood.NIGHT
+                    }
+                }
+
+                // Vehicles, Active Driving / Ferry Session & Autonomous NPC Daily Routines
+                if (speedMul > 0f) {
+                    val activeSession = _activeVehicleSession.value
+                    val isNightNow = _timeMood.value == TimeMood.NIGHT || _timeMood.value == TimeMood.GOLDEN
+                    for (v in vehicles) {
+                        if (v.kind == VehicleKind.FERRY) {
+                            v.bobOffset = kotlin.math.sin(_worldTime.value * 1.6f + v.id * 1.3f) * 0.14f
+                            v.rollDeg = kotlin.math.sin(_worldTime.value * 1.15f + v.id) * 2.4f
+                            v.pitchDeg = kotlin.math.cos(_worldTime.value * 0.95f + v.id * 0.8f) * 1.2f
+                        }
+                        if (activeSession != null && activeSession.vehicleId == v.id) {
+                            continue // stepped cleanly by stepPlayerVehicle below
+                        }
+                        if (v.kind == VehicleKind.CAR || v.kind == VehicleKind.TAXI) {
+                            v.headlightsOn = isNightNow
+                            v.steerAngleDeg = 0f
+                            v.braking = false
+                        }
+                        // Yield softly to the player's car or nearby pedestrians on the same lane
+                        var yieldStop = false
+                        if (v.kind == VehicleKind.CAR || v.kind == VehicleKind.TAXI) {
+                            val aheadX = if (v.axisZ) 0f else v.dir
+                            val aheadZ = if (v.axisZ) v.dir else 0f
+                            for (other in vehicles) {
+                                if (other.id == v.id || other.kind == VehicleKind.FERRY || other.kind == VehicleKind.TRAM) continue
+                                val dx = other.x - v.x
+                                val dz = other.z - v.z
+                                val proj = dx * aheadX + dz * aheadZ
+                                val lateral = kotlin.math.abs(dx * aheadZ - dz * aheadX)
+                                if (proj in 0.8f..4.9f && lateral < 1.8f) {
+                                    yieldStop = true
+                                    v.braking = true
+                                    break
+                                }
+                            }
+                            // Yield gently to player walking right in front of an AI car
+                            if (activeSession == null) {
+                                val pdx = _playerX.value - v.x
+                                val pdz = _playerZ.value - v.z
+                                val pProj = pdx * aheadX + pdz * aheadZ
+                                val pLat = kotlin.math.abs(pdx * aheadZ - pdz * aheadX)
+                                if (pProj in 0.5f..4.2f && pLat < 1.5f) {
+                                    yieldStop = true
+                                    v.braking = true
+                                }
+                            }
+                        }
+                        if (yieldStop) continue
+
+                        var nextX = v.x
+                        var nextZ = v.z
+                        if (v.axisZ) {
+                            nextZ += v.dir * v.speed * simDt
+                            if (v.dir > 0f && nextZ > v.maxPos) nextZ = v.minPos
+                            if (v.dir < 0f && nextZ < v.minPos) nextZ = v.maxPos
+                            v.headingRad = if (v.dir >= 0f) 0f else kotlin.math.PI.toFloat()
+                        } else {
+                            nextX += v.dir * v.speed * simDt
+                            if (v.dir > 0f && nextX > v.maxPos) nextX = v.minPos
+                            if (v.dir < 0f && nextX < v.minPos) nextX = v.maxPos
+                            v.headingRad = if (v.dir >= 0f) (kotlin.math.PI * 0.5).toFloat() else -(kotlin.math.PI * 0.5).toFloat()
+                        }
+                        if (v.kind == VehicleKind.FERRY) {
+                            v.rampOpen = (v.rampOpen - rawDt * 1.4f).coerceAtLeast(0f)
+                        }
+                        if (!isVehicleBlockedByStructure(nextX, nextZ, v)) {
+                            v.x = nextX
+                            v.z = nextZ
+                            v.currentSpeed = v.speed
+                        }
+                    }
+                    stepAutonomousNpcs(simDt)
+                    stepStreetCats(simDt)
+                    publishingTickAccum += simDt
+                    if (publishingTickAccum >= 2.5f) {
+                        publishingTickAccum = 0f
+                        stepPublishingPipeline()
+                    }
+                    syncCloudPresenceIfNeeded(now)
+                    syncLanPresenceIfNeeded(now)
+                }
+
+                // Player Vehicle Mode (Driving Car/Taxi or Riding Ferry) vs On-Foot Locomotion
+                val riding = _activeVehicleSession.value
+                if (riding != null) {
+                    _vehiclePrompt.value = null
+                    _isMoving.value = false
+                    stepPlayerVehicle(riding, rawDt, now)
+                } else if (!_isSeated.value && !_isSleeping.value && !_isBuildMode.value) {
+                    val joyMag = hypot(joystickX, joystickY)
+                    val target = walkTarget
+                    var worldMx = 0f
+                    var worldMz = 0f
+                    var usingAutoWalk = false
+
+                    if (joyMag >= 0.08f) {
+                        // Joystick input rotated relative to camera yaw so "Up" always walks away from camera
+                        val sinY = kotlin.math.sin(_cameraYaw.value)
+                        val cosY = kotlin.math.cos(_cameraYaw.value)
+                        worldMx = joystickX * cosY + joystickY * sinY
+                        worldMz = -joystickX * sinY + joystickY * cosY
+                        walkTarget = null
+                        pendingSubWaypoint = null
+                        pendingFurnitureUse = null
+                        pendingSimInteract = null
+                        pendingVenueInteract = null
+                        playerStuckTimer = 0f
+                    } else if (target != null) {
+                        usingAutoWalk = true
+                        val (steerX, steerZ) = getSteerTarget(
+                            simX = _playerX.value,
+                            simZ = _playerZ.value,
+                            goalX = target.first,
+                            goalZ = target.second,
+                            isHousehold = true
+                        )
+                        val dx = steerX - _playerX.value
+                        val dz = steerZ - _playerZ.value
+                        val goalDist = hypot(target.first - _playerX.value, target.second - _playerZ.value)
+                        val dist = hypot(dx, dz)
+                        if (goalDist > 0.65f && dist > 0.05f) {
+                            // World-space direction — DO NOT rotate by cameraYaw!
+                            worldMx = dx / dist
+                            worldMz = dz / dist
+                        } else {
+                            playerStuckTimer = 0f
+                            if (pendingSubWaypoint != null) {
+                                val nextWp = pendingSubWaypoint!!
+                                pendingSubWaypoint = null
+                                walkTarget = nextWp
+                            } else {
+                                walkTarget = null
+                                pendingFurnitureUse?.let { item ->
+                                    pendingFurnitureUse = null
+                                    executeFurnitureEffect(item)
+                                }
+                                pendingSimInteract?.let { (sim, act) ->
+                                    pendingSimInteract = null
+                                    executeSimInteraction(sim, act)
+                                }
+                                pendingVenueInteract?.let { venue ->
+                                    pendingVenueInteract = null
+                                    executeVenueInteraction(venue)
+                                }
+                            }
+                        }
+                    }
+
+                    val mag = hypot(worldMx, worldMz)
+                    if (mag > 0.08f) {
+                        val moveSpeed = (if (_isSprinting.value) 7.4f else 4.2f) * speedMul.coerceAtLeast(1f)
+                        val rawNextX = (_playerX.value + worldMx * moveSpeed * rawDt).coerceIn(-56f, 56f)
+                        val rawNextZ = (_playerZ.value + worldMz * moveSpeed * rawDt).coerceIn(-40f, 29f)
+                        val (wallResolvedX, wallResolvedZ) = resolveWallCollision(
+                            oldX = _playerX.value,
+                            oldZ = _playerZ.value,
+                            targetX = rawNextX,
+                            targetZ = rawNextZ,
+                            walls = homeWalls.value,
+                            radius = 0.28f
+                        )
+                        val (resolvedX, resolvedZ) = resolveFurnitureCollision(
+                            oldX = _playerX.value,
+                            oldZ = _playerZ.value,
+                            targetX = wallResolvedX,
+                            targetZ = wallResolvedZ,
+                            furniture = homeFurniture.value,
+                            radius = 0.25f
+                        )
+                        val moved = hypot(resolvedX - _playerX.value, resolvedZ - _playerZ.value)
+                        if (usingAutoWalk && moved < 0.015f) {
+                            playerStuckTimer += rawDt
+                            if (playerStuckTimer > 0.45f) {
+                                // Escape nudge perpendicular to blocked direction so player never stalls on corners
+                                val nudgeX = _playerX.value - worldMz * 0.55f
+                                val nudgeZ = _playerZ.value + worldMx * 0.55f
+                                _playerX.value = nudgeX.coerceIn(-56f, 56f)
+                                _playerZ.value = nudgeZ.coerceIn(-40f, 29f)
+                                playerStuckTimer = 0f
+                            }
+                        } else {
+                            playerStuckTimer = 0f
+                            _playerX.value = resolvedX
+                            _playerZ.value = resolvedZ
+                        }
+                        _playerFacing.value = atan2(worldMx, worldMz)
+                        _walkPhase.value += rawDt * (if (_isSprinting.value) 13f else 8.5f)
+                        _isMoving.value = true
+                    } else {
+                        _isMoving.value = false
+                    }
+                    updateVehicleProximityPrompt()
+                } else {
+                    _isMoving.value = false
+                    _vehiclePrompt.value = null
+                }
+
+                val currentProfile = (profileState.value as? ProfileUiState.Ready)?.profile
+                val needsInterval = (28000f / speedMul.coerceAtMost(2.0f).coerceAtLeast(0.5f)).toLong()
+                if (currentProfile != null && speedMul > 0f && now - lastNeedsDecayMs > needsInterval) {
+                    lastNeedsDecayMs = now
+                    tickSimNeeds(currentProfile)
+                }
+
+                val workInterval = (2200f / speedMul.coerceAtLeast(0.5f)).toLong()
+                if (currentProfile != null && currentProfile.isWorking && speedMul > 0f && now - lastWorkTickMs > workInterval) {
+                    lastWorkTickMs = now
+                    tickCareerShift(currentProfile)
+                }
+
+                delay(28L)
+            }
+        }
+    }
+
+    private fun stepAutonomousNpcs(simDt: Float) {
+        val hour = _simMinuteOfDay.value / 60
+        val current = _liveNpcs.value
+        if (current.isEmpty()) return
+
+        val walls = homeWalls.value
+        val updated = current.mapIndexed { idx, sim ->
+            val (goalX, goalZ, routine) = routineTargetFor(sim, hour, idx)
+            val isHousehold = sim.role == SimRole.SPOUSE || sim.role == SimRole.CHILD
+
+            val (steerX, steerZ) = getSteerTarget(
+                simX = sim.posX,
+                simZ = sim.posZ,
+                goalX = goalX,
+                goalZ = goalZ,
+                isHousehold = isHousehold
+            )
+
+            val dx = steerX - sim.posX
+            val dz = steerZ - sim.posZ
+            val dist = hypot(dx, dz)
+            if (dist > 0.35f) {
+                val speed = if (sim.isChild) 1.5f else 1.85f
+                val step = (speed * simDt).coerceAtMost(dist)
+                val desiredX = sim.posX + (dx / dist) * step
+                val desiredZ = sim.posZ + (dz / dist) * step
+
+                // Apply solid wall & furniture collision
+                val (collidedX, collidedZ) = resolveWallCollision(
+                    oldX = sim.posX,
+                    oldZ = sim.posZ,
+                    targetX = desiredX,
+                    targetZ = desiredZ,
+                    walls = walls,
+                    radius = 0.30f
+                )
+                val (furnSafeX, furnSafeZ) = resolveFurnitureCollision(
+                    oldX = sim.posX,
+                    oldZ = sim.posZ,
+                    targetX = collidedX,
+                    targetZ = collidedZ,
+                    furniture = homeFurniture.value,
+                    radius = 0.24f
+                )
+
+                // Non-household townspeople are strictly clamped outside the house footprint
+                val (finalX, finalZ) = if (!isHousehold) {
+                    clampOutsideHouse(furnSafeX, furnSafeZ)
+                } else {
+                    furnSafeX to furnSafeZ
+                }
+
+                val moveDist = hypot(finalX - sim.posX, finalZ - sim.posZ)
+                val face = if (moveDist > 0.01f) atan2(finalX - sim.posX, finalZ - sim.posZ) else sim.facing
+                val isMoving = moveDist > 0.005f
+                val safeRoutine = if (routine == RoutineActivity.SLEEP && !isInsideHouse(finalX, finalZ)) {
+                    RoutineActivity.STROLL
+                } else routine
+                val act = if (isMoving) {
+                    if (sim.routine == RoutineActivity.PLAY) RoutineActivity.PLAY else RoutineActivity.STROLL
+                } else {
+                    safeRoutine
+                }
+                sim.copy(posX = finalX, posZ = finalZ, facing = face, routine = act)
+            } else {
+                val safeRoutine = if (routine == RoutineActivity.SLEEP && !isInsideHouse(sim.posX, sim.posZ)) {
+                    RoutineActivity.STROLL
+                } else routine
+                sim.copy(routine = safeRoutine)
+            }
+        }
+        _liveNpcs.value = updated
+    }
+
+    private fun stepStreetCats(simDt: Float) {
+        val t = _worldTime.value
+        _liveCats.value = _liveCats.value.mapIndexed { idx, cat ->
+            val phase = t * 0.42f + idx * 1.9f
+            val targetX = cat.homeX + sin(phase) * 2.1f
+            val targetZ = cat.homeZ + kotlin.math.cos(phase * 0.8f) * 1.4f
+            val dx = targetX - cat.posX
+            val dz = targetZ - cat.posZ
+            val dist = hypot(dx, dz)
+            if (dist > 0.08f) {
+                val step = (0.75f * simDt).coerceAtMost(dist)
+                cat.copy(
+                    posX = cat.posX + (dx / dist) * step,
+                    posZ = cat.posZ + (dz / dist) * step,
+                    facing = atan2(dx, dz)
+                )
+            } else cat
+        }
+    }
+
+    private fun getSteerTarget(
+        simX: Float,
+        simZ: Float,
+        goalX: Float,
+        goalZ: Float,
+        isHousehold: Boolean
+    ): Pair<Float, Float> {
+        val houseBoxMinX = -7.6f
+        val houseBoxMaxX = 7.6f
+        val houseBoxMinZ = -5.9f
+        val houseBoxMaxZ = 6.0f
+
+        fun routeAroundOutside(x: Float, z: Float, gx: Float, gz: Float): Pair<Float, Float> {
+            val crosses = doesLineCrossBox(x, z, gx, gz, houseBoxMinX, houseBoxMaxX, houseBoxMinZ, houseBoxMaxZ)
+            if (!crosses) return gx to gz
+            // Safe street perimeter corners well clear of exterior walls
+            val nw = -10.2f to -9.6f
+            val ne = 10.2f to -9.6f
+            val sw = -10.2f to 9.2f
+            val se = 10.2f to 9.2f
+            val candidates = listOf(nw, ne, sw, se).filter { c ->
+                !doesLineCrossBox(x, z, c.first, c.second, houseBoxMinX, houseBoxMaxX, houseBoxMinZ, houseBoxMaxZ)
+            }
+            return candidates.minByOrNull { c ->
+                hypot(c.first - gx, c.second - gz) + hypot(c.first - x, c.second - z) * 0.4f
+            } ?: (FRONT_PORCH_X to FRONT_SIDEWALK_Z)
+        }
+
+        if (!isHousehold) {
+            return if (isInsideHouse(simX, simZ)) {
+                FRONT_PORCH_X to FRONT_SIDEWALK_Z
+            } else {
+                routeAroundOutside(simX, simZ, goalX, goalZ)
+            }
+        } else {
+            val doors = homeWalls.value.filter { it.kind == WallKind.DOOR }
+            val extDoor = doors.firstOrNull { it.orientation == WallOrientation.NORTH && it.gridZ >= HOME_GRID_ROWS - 2 }
+                ?: doors.maxByOrNull { it.gridZ }
+            val (extDoorX, extDoorZ) = extDoor?.let { wallEdgeWorldCenter(it.gridX, it.gridZ, it.orientation) }
+                ?: (FRONT_DOOR_X to FRONT_PORCH_Z)
+            val porchX = extDoorX
+            val porchZ = (extDoorZ + 0.85f).coerceAtLeast(FRONT_PORCH_Z)
+            val sidewalkZ = (extDoorZ + 2.3f).coerceAtLeast(FRONT_SIDEWALK_Z)
+
+            val leftInteriorDoor = doors.firstOrNull {
+                it.orientation == WallOrientation.NORTH && it.gridZ in 2..4 &&
+                    wallEdgeWorldCenter(it.gridX, it.gridZ, it.orientation).first < 0f
+            }
+            val rightInteriorDoor = doors.firstOrNull {
+                it.orientation == WallOrientation.NORTH && it.gridZ in 2..4 &&
+                    wallEdgeWorldCenter(it.gridX, it.gridZ, it.orientation).first >= 0f
+            }
+            val leftDoorCenter = leftInteriorDoor?.let { wallEdgeWorldCenter(it.gridX, it.gridZ, it.orientation) } ?: (-2.475f to 0f)
+            val rightDoorCenter = rightInteriorDoor?.let { wallEdgeWorldCenter(it.gridX, it.gridZ, it.orientation) } ?: (2.475f to 0f)
+
+            val simInside = isInsideHouse(simX, simZ)
+            val goalInside = isInsideHouse(goalX, goalZ)
+
+            if (simInside && !goalInside) {
+                if (simZ < leftDoorCenter.second - 0.2f) {
+                    val doorSpot = if (simX < 0f) leftDoorCenter else rightDoorCenter
+                    if (hypot(simX - doorSpot.first, simZ - (doorSpot.second + 0.55f)) > 0.45f) {
+                        return doorSpot.first to (doorSpot.second + 0.55f)
+                    }
+                }
+                return when {
+                    simZ < extDoorZ - 0.9f -> extDoorX to (extDoorZ - 0.9f)
+                    simZ <= extDoorZ + 0.7f -> porchX to porchZ
+                    else -> porchX to sidewalkZ
+                }
+            } else if (!simInside && goalInside) {
+                val nearFront = kotlin.math.abs(simX - porchX) < 1.9f && simZ in (extDoorZ - 0.3f)..(sidewalkZ + 2.2f)
+                return when {
+                    !nearFront -> routeAroundOutside(simX, simZ, porchX, sidewalkZ)
+                    simZ > extDoorZ + 1.1f -> porchX to porchZ
+                    simZ in (extDoorZ - 0.3f)..(extDoorZ + 1.1f) -> extDoorX to (extDoorZ - 1.0f)
+                    else -> goalX to goalZ
+                }
+            } else if (simInside && goalInside) {
+                val simRoom = when {
+                    simZ < leftDoorCenter.second && simX < 0f -> 1 // Bedroom
+                    simZ < rightDoorCenter.second && simX >= 0f -> 2 // Bathroom
+                    else -> 0 // Living / Kitchen
+                }
+                val goalRoom = when {
+                    goalZ < leftDoorCenter.second && goalX < 0f -> 1
+                    goalZ < rightDoorCenter.second && goalX >= 0f -> 2
+                    else -> 0
+                }
+                if (simRoom != goalRoom) {
+                    val doorSpot = when {
+                        simRoom == 1 || goalRoom == 1 -> leftDoorCenter
+                        else -> rightDoorCenter
+                    }
+                    val targetDoorZ = if (simRoom != 0) doorSpot.second + 0.65f else doorSpot.second - 0.65f
+                    if (hypot(simX - doorSpot.first, simZ - targetDoorZ) > 0.5f) {
+                        return doorSpot.first to targetDoorZ
+                    }
+                }
+                return goalX to goalZ
+            } else {
+                return routeAroundOutside(simX, simZ, goalX, goalZ)
+            }
+        }
+    }
+
+    private fun clampOutsideHouse(x: Float, z: Float): Pair<Float, Float> {
+        val minX = -7.2f
+        val maxX = 7.2f
+        val minZ = -5.4f
+        val maxZ = 5.4f
+        if (x in minX..maxX && z in minZ..maxZ) {
+            return if (z >= 0f) {
+                x to 8.2f
+            } else {
+                x to -9.5f
+            }
+        }
+        return x to z
+    }
+
+    fun setPlayerWalkDestination(destX: Float, destZ: Float) {
+        val playerInside = isInsideHouse(_playerX.value, _playerZ.value)
+        val destInside = isInsideHouse(destX, destZ)
+
+        if (playerInside && !destInside) {
+            pendingSubWaypoint = destX to destZ
+            walkTarget = FRONT_PORCH_X to FRONT_PORCH_Z
+        } else if (!playerInside && destInside) {
+            pendingSubWaypoint = destX to destZ
+            walkTarget = FRONT_PORCH_X to FRONT_PORCH_Z
+        } else {
+            pendingSubWaypoint = null
+            walkTarget = destX to destZ
+        }
+    }
+
+    private fun routineTargetFor(sim: SimNpcState, hour: Int, idx: Int): Triple<Float, Float, RoutineActivity> {
+        if (sim.role == SimRole.CHILD) {
+            val crib = homeFurniture.value.firstOrNull { it.kind == FurnitureKind.CRIB }
+            return if (hour >= 22 || hour < 7) {
+                val (cx, cz) = crib?.let { homeGridToWorld(it.gridX, it.gridZ) } ?: (-3.0f to -2.5f)
+                Triple(cx, cz, RoutineActivity.SLEEP)
+            } else Triple(1.5f, 2.0f, RoutineActivity.PLAY)
+        }
+        if (sim.role == SimRole.SPOUSE) {
+            val bed = homeFurniture.value.firstOrNull { it.kind == FurnitureKind.BED }
+            val (bedX, bedZ) = bed?.let {
+                val (bx, bz) = homeGridToWorld(it.gridX, it.gridZ)
+                // Stand right beside the bed inside the house rather than sleeping outside
+                bx.coerceIn(-5.6f, 5.6f) to bz.coerceIn(-4.2f, 4.2f)
+            } ?: (-4.1f to -3.3f)
+            return when {
+                hour >= 23 || hour < 7 -> Triple(bedX, bedZ, RoutineActivity.SLEEP)
+                hour in 9..16 -> Triple(DistrictVenue.WORKPLACE.x, DistrictVenue.WORKPLACE.z + DistrictVenue.WORKPLACE.depth * 0.5f + 1.4f, RoutineActivity.WORK)
+                else -> Triple(1.2f, 2.2f, RoutineActivity.HOME_RELAX)
+            }
+        }
+        return when (idx % 5) {
+            0 -> when { // Defne
+                hour in 8..13 -> Triple(-15.5f, -11.5f, RoutineActivity.COFFEE)
+                hour in 14..19 -> Triple(-16.0f, 9.5f, RoutineActivity.STROLL)
+                else -> Triple(-15.5f, -8.0f, RoutineActivity.HOME_RELAX)
+            }
+            1 -> when { // Mert
+                hour in 9..17 -> Triple(16.2f, -11.2f, RoutineActivity.WORK)
+                else -> Triple(15.5f, 8.2f, RoutineActivity.STROLL)
+            }
+            2 -> when { // Zeynep
+                hour in 10..18 -> Triple(-1.2f, 16.5f, RoutineActivity.STROLL)
+                else -> Triple(-15.0f, -12.0f, RoutineActivity.COFFEE)
+            }
+            3 -> Triple(-14.5f + sin(_worldTime.value * 0.14f) * 3.5f, 11.2f, RoutineActivity.STROLL)
+            else -> Triple(14.5f + sin(_worldTime.value * 0.12f) * 2.5f, 10.5f, RoutineActivity.STROLL)
+        }
+    }
+
+    private fun tickSimNeeds(profile: PlayerProfile) {
+        needsTickCounter++
+        val traits = profile.traitList()
+        val energyDrop = if (traits.contains(SimTrait.ACTIVE)) 1 else 2
+        val hygieneDrop = if (traits.contains(SimTrait.NEAT)) {
+            if (needsTickCounter % 3 == 0) 1 else 0
+        } else {
+            if (needsTickCounter % 2 == 0) 1 else 0
+        }
+        val hungerDrop = 1
+        val funDrop = if (traits.contains(SimTrait.CHEERFUL) || needsTickCounter % 2 != 0) 0 else 1
+        val insideHouse = isInsideHouse(_playerX.value, _playerZ.value)
+        val comfortBonus = if (insideHouse) 1 else 0
+
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "hunger" to (profile.hunger - hungerDrop).coerceIn(0, 100),
+                    "energy" to (profile.energy - energyDrop).coerceIn(0, 100),
+                    "hygiene" to (profile.hygiene - hygieneDrop).coerceIn(0, 100),
+                    "funNeed" to (profile.funNeed - funDrop + comfortBonus).coerceIn(0, 100),
+                    "socialNeed" to (profile.socialNeed - if (needsTickCounter % 2 == 0) 1 else 0).coerceIn(0, 100)
+                )
+            )
+        }
+    }
+
+    private fun onNewSimDay(dayNumber: Int) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val scheduledCase = buildDynamicCourtCases(
+            profile = profile,
+            manuscripts = manuscripts.value,
+            ownedRealEstate = _ownedRealEstate.value,
+            ownedBusinesses = _ownedBusinesses.value,
+            simDay = dayNumber
+        ).firstOrNull()
+        viewModelScope.launch {
+            if (profile.spouseName.isNotBlank()) {
+                val dailySpouseIncome = 2200L
+                if (profile.prenupSigned) {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf("spouseMoney" to (profile.spouseMoney + dailySpouseIncome))
+                    )
+                } else {
+                    val half = dailySpouseIncome / 2L
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "spouseMoney" to (profile.spouseMoney + half),
+                            "money" to (profile.money + half)
+                        )
+                    )
+                    showToast("Gün $dayNumber · ${profile.spouseName} maaş katkısı: +$half ₺", "#4F6F61")
+                }
+            }
+            if (scheduledCase != null && (profile.careerEnum() == SimCareer.JUDGE || scheduledCase.isPersonalPlayerCase)) {
+                showToast(
+                    "Gün $dayNumber Adliye Celbi: ${scheduledCase.scheduledTimeLabel} · ${scheduledCase.title}",
+                    "#8C6B32"
+                )
+            }
+        }
+    }
+
+    private fun tickCareerShift(profile: PlayerProfile) {
+        val career = profile.careerEnum()
+        val traits = profile.traitList()
+        val ambitiousBonus = if (traits.contains(SimTrait.AMBITIOUS) || profile.aspirationEnum() == SimAspiration.TYCOON) 1.22f else 1.0f
+        val nextProg = (profile.workProgress + 16).coerceAtMost(100)
+        viewModelScope.launch {
+            if (nextProg >= 100) {
+                val pay = ((career.baseSalary + (profile.careerLevel - 1) * 260L) * ambitiousBonus).toLong()
+                val nextLevel = (profile.careerLevel + 1).coerceAtMost(5)
+                val promoted = nextLevel > profile.careerLevel
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf(
+                        "isWorking" to false,
+                        "workProgress" to 0,
+                        "careerLevel" to nextLevel,
+                        "money" to (profile.money + pay),
+                        "energy" to (profile.energy - 14).coerceAtLeast(10),
+                        "reputation" to (profile.reputation + if (promoted) 15 else 5)
+                    )
+                )
+                _activeActionLabel.value = null
+                val msg = if (promoted) "Terfi aldın! Seviye $nextLevel · +$pay ₺ maaş" else "Mesai bitti! +$pay ₺ maaş kazandın"
+                showToast(msg, "#4F6F61")
+            } else {
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf("workProgress" to nextProg)
+                )
+            }
+        }
+    }
+
+    // --- 3D Touch, Orbit, Zoom & Ray Picking ---
+
+    fun onOrbitDrag(deltaYaw: Float, deltaPitch: Float) {
+        _cameraYaw.value += deltaYaw
+        _cameraPitchOffset.value = (_cameraPitchOffset.value + deltaPitch).coerceIn(-0.35f, 0.55f)
+    }
+
+    fun onPinchZoom(scaleFactor: Float) {
+        _cameraZoom.value = (_cameraZoom.value * scaleFactor).coerceIn(0.48f, 2.35f)
+    }
+
+    fun cycleCameraMode() {
+        val next = _cameraMode.value.next()
+        _cameraMode.value = next
+        _cameraPitchOffset.value = 0f
+        _cameraZoom.value = 1.0f
+        showToast("Kamera: ${next.label}", "#2F6E7E")
+    }
+
+    fun cycleWallVisibility() {
+        val next = _wallVisibility.value.next()
+        _wallVisibility.value = next
+        showToast("Duvar Görünümü: ${next.label}", "#1B2A38")
+    }
+
+    fun rotateCamera(delta: Float) {
+        _cameraYaw.value += delta
+    }
+
+    fun adjustZoom(delta: Float) {
+        _cameraZoom.value = (_cameraZoom.value + delta).coerceIn(0.48f, 2.35f)
+    }
+
+    fun setJoystick(dx: Float, dy: Float) {
+        joystickX = dx.coerceIn(-1f, 1f)
+        joystickY = dy.coerceIn(-1f, 1f)
+    }
+
+    fun toggleSprint() {
+        _isSprinting.value = !_isSprinting.value
+    }
+
+    fun cycleSimSpeed() {
+        val all = SimSpeed.entries
+        val next = all[(_simSpeed.value.ordinal + 1) % all.size]
+        _simSpeed.value = next
+        showToast("Simülasyon Hızı: ${next.label}", "#2F6E7E")
+    }
+
+    fun cycleTimeMood() {
+        val next = _timeMood.value.next()
+        _timeMood.value = next
+        _simMinuteOfDay.value = next.displayHour * 60
+        showToast("Saat: ${next.displayHour}:00 · ${next.label}", "#1B2A38")
+    }
+
+    fun onRayPick(result: RayPickResult) {
+        if (_isBuildMode.value) {
+            handleBuildPick(result)
+            return
+        }
+        when (result) {
+            is RayPickResult.PickedSim -> {
+                _worldTapTarget.value = WorldTapTarget.NpcSim(result.sim)
+            }
+            is RayPickResult.PickedCat -> {
+                _worldTapTarget.value = WorldTapTarget.StreetCat(result.cat)
+            }
+            is RayPickResult.PickedFurniture -> {
+                _worldTapTarget.value = WorldTapTarget.HomeFurniture(result.item)
+            }
+            is RayPickResult.PickedVenue -> {
+                _worldTapTarget.value = WorldTapTarget.NeighborhoodVenue(result.venue)
+            }
+            is RayPickResult.PickedVehicle -> {
+                _worldTapTarget.value = WorldTapTarget.Vehicle(result.vehicle)
+            }
+            is RayPickResult.PickedPool -> {
+                _worldTapTarget.value = WorldTapTarget.SwimmingPool
+            }
+            is RayPickResult.PickedGround -> {
+                _worldTapTarget.value = null
+                pendingFurnitureUse = null
+                pendingSimInteract = null
+                pendingVenueInteract = null
+                setPlayerWalkDestination(result.x.coerceIn(-55f, 55f), result.z.coerceIn(-39f, 28f))
+            }
+            else -> Unit
+        }
+    }
+
+    private fun handleBuildPick(result: RayPickResult) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        when (result) {
+            is RayPickResult.PickedFurniture -> {
+                if (_buildTool.value == BuildTool.BULLDOZE) {
+                    sellSelectedItem(result.item)
+                } else {
+                    _selectedFurnitureId.value = result.item.id
+                    _movingFurnitureId.value = null
+                }
+            }
+            is RayPickResult.PickedWallEdge -> {
+                when (_buildTool.value) {
+                    BuildTool.WALL_SOLID, BuildTool.WALL_DOOR, BuildTool.WALL_WINDOW -> {
+                        val kind = when (_buildTool.value) {
+                            BuildTool.WALL_DOOR -> WallKind.DOOR
+                            BuildTool.WALL_WINDOW -> WallKind.WINDOW
+                            else -> WallKind.SOLID
+                        }
+                        placeOrUpgradeWall(profile, result.gx, result.gz, result.orientation, kind, result.existing)
+                    }
+                    BuildTool.BULLDOZE -> {
+                        result.existing?.let { wall ->
+                            viewModelScope.launch {
+                                repository.deleteHomeWall(wall.id)
+                                repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money + 70L)))
+                                showToast("Duvar kaldırıldı (+70 ₺)", "#C99A4E")
+                            }
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+            is RayPickResult.PickedHomeTile -> {
+                val movingId = _movingFurnitureId.value
+                if (movingId != null) {
+                    moveFurnitureToTile(movingId, result.gx, result.gz)
+                    return
+                }
+                val invPlace = _pendingInventoryPlace.value
+                if (invPlace != null) {
+                    placeInventoryFurnitureAt(invPlace, result.gx, result.gz)
+                    return
+                }
+                when (_buildTool.value) {
+                    BuildTool.FURNITURE -> placeNewFurnitureAt(profile, result.gx, result.gz)
+                    BuildTool.ROOM_PRESET -> placeRoomPresetAt(profile, result.gx, result.gz)
+                    else -> Unit
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    // --- Build Mode: Walls, Doors, Windows, Room Presets & Furniture ---
+
+    fun enterBuildMode(selectedItemId: String? = null) {
+        _worldTapTarget.value = null
+        _isSeated.value = false
+        _isSleeping.value = false
+        _activePanel.value = ActivePanel.NONE
+        _activeDrawer.value = HudDrawerTab.BUILD
+        _isBuildMode.value = true
+        _selectedFurnitureId.value = selectedItemId
+        _movingFurnitureId.value = null
+        _pendingInventoryPlace.value = null
+        walkTarget = null
+        pendingSubWaypoint = null
+    }
+
+    fun exitBuildMode() {
+        _isBuildMode.value = false
+        _selectedFurnitureId.value = null
+        _movingFurnitureId.value = null
+        _pendingInventoryPlace.value = null
+        if (_activeDrawer.value == HudDrawerTab.BUILD) {
+            _activeDrawer.value = HudDrawerTab.NONE
+        }
+    }
+
+    fun selectBuildTool(tool: BuildTool) {
+        _buildTool.value = tool
+        _movingFurnitureId.value = null
+        _pendingInventoryPlace.value = null
+    }
+
+    fun selectBuildKind(kind: FurnitureKind) {
+        _buildTool.value = BuildTool.FURNITURE
+        _selectedBuildKind.value = kind
+        _selectedFurnitureId.value = null
+        _movingFurnitureId.value = null
+        _pendingInventoryPlace.value = null
+    }
+
+    fun selectRoomPreset(preset: RoomPreset) {
+        _buildTool.value = BuildTool.ROOM_PRESET
+        _selectedRoomPreset.value = preset
+    }
+
+    fun rotateBuild() {
+        _buildRotation.value = (_buildRotation.value + 1) % 4
+    }
+
+    fun startMovingSelectedFurniture(item: PlacedFurniture) {
+        _selectedFurnitureId.value = item.id
+        _movingFurnitureId.value = item.id
+        _buildTool.value = BuildTool.FURNITURE
+        showToast("Yeni konuma yerleştirmek için boş bir kareye dokun.", "#2F6E7E")
+    }
+
+    fun clearSelectedFurniture() {
+        _selectedFurnitureId.value = null
+        _movingFurnitureId.value = null
+    }
+
+    private fun moveFurnitureToTile(itemId: String, gx: Int, gz: Int) {
+        val item = homeFurniture.value.firstOrNull { it.id == itemId } ?: return
+        val occupied = homeFurniture.value.any { it.id != itemId && it.gridX == gx && it.gridZ == gz }
+        if (occupied) {
+            showToast("Bu karede başka bir eşya var.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.upsertHomeFurniture(item.copy(gridX = gx, gridZ = gz))
+            _movingFurnitureId.value = null
+            showToast("${item.kind.label} taşındı!", "#4F6F61")
+        }
+    }
+
+    private fun placeNewFurnitureAt(profile: PlayerProfile, gx: Int, gz: Int) {
+        val existing = homeFurniture.value.firstOrNull { it.gridX == gx && it.gridZ == gz }
+        if (existing != null) {
+            _selectedFurnitureId.value = existing.id
+            return
+        }
+        val kind = _selectedBuildKind.value
+        val discount = if (profile.aspirationEnum() == SimAspiration.ARCHITECT) 0.85f else 1.0f
+        val cost = (kind.price * discount).toLong()
+        if (profile.money < cost) {
+            showToast("${kind.label} için $cost ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            val newId = "furn_${System.currentTimeMillis()}_${Random.nextInt(100, 999)}"
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - cost)))
+            repository.upsertHomeFurniture(
+                PlacedFurniture(
+                    id = newId,
+                    userId = currentUserId,
+                    kind = kind,
+                    gridX = gx,
+                    gridZ = gz,
+                    rotationQuarter = _buildRotation.value
+                )
+            )
+            showToast("${kind.label} yerleştirildi!", "#4F6F61")
+        }
+    }
+
+    private fun placeInventoryFurnitureAt(invItem: InventoryItem, gx: Int, gz: Int) {
+        val occupied = homeFurniture.value.any { it.gridX == gx && it.gridZ == gz }
+        if (occupied) {
+            showToast("Bu kare dolu, boş bir kareye dokun.", "#A84A35")
+            return
+        }
+        val kind = FurnitureKind.entries.firstOrNull { it.name == invItem.refKey } ?: return
+        viewModelScope.launch {
+            val newId = "furn_${System.currentTimeMillis()}_${Random.nextInt(100, 999)}"
+            repository.upsertHomeFurniture(
+                PlacedFurniture(
+                    id = newId,
+                    userId = currentUserId,
+                    kind = kind,
+                    gridX = gx,
+                    gridZ = gz,
+                    rotationQuarter = _buildRotation.value
+                )
+            )
+            repository.consumeInventoryItem(invItem)
+            _pendingInventoryPlace.value = null
+            showToast("Envanterden ${kind.label} yerleştirildi!", "#4F6F61")
+        }
+    }
+
+    private fun placeOrUpgradeWall(
+        profile: PlayerProfile,
+        gx: Int,
+        gz: Int,
+        orientation: WallOrientation,
+        kind: WallKind,
+        existing: HomeWallSegment?
+    ) {
+        if (existing?.kind == kind) return
+        val netCost = (kind.price - (existing?.kind?.price ?: 0L)).coerceAtLeast(0L)
+        if (profile.money < netCost) {
+            showToast("${kind.label} için $netCost ₺ gerekli.", "#A84A35")
+            return
+        }
+        val wallId = existing?.id ?: "w_${currentUserId}_${orientation.name}_${gx}_${gz}"
+        viewModelScope.launch {
+            if (netCost > 0L) {
+                repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - netCost)))
+            }
+            repository.upsertHomeWall(HomeWallSegment(wallId, currentUserId, gx, gz, orientation, kind))
+            val toastText = if (existing != null) {
+                "${existing.kind.label} -> ${kind.label} dönüştürüldü!"
+            } else {
+                "${kind.label} eklendi!"
+            }
+            showToast(toastText, "#4F6F61")
+        }
+    }
+
+    private fun placeRoomPresetAt(profile: PlayerProfile, startX: Int, startZ: Int) {
+        val preset = _selectedRoomPreset.value
+        val gx0 = startX.coerceIn(0, HOME_GRID_COLS - preset.wTiles)
+        val gz0 = startZ.coerceIn(0, HOME_GRID_ROWS - preset.dTiles)
+        if (profile.money < preset.price) {
+            showToast("${preset.label} için ${preset.price} ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - preset.price)))
+            for (x in gx0 until (gx0 + preset.wTiles)) {
+                val nKind = if (x == gx0 + 1) WallKind.WINDOW else WallKind.SOLID
+                val sKind = if (x == gx0 + 1) WallKind.DOOR else WallKind.SOLID
+                repository.upsertHomeWall(HomeWallSegment("w_${currentUserId}_N_${x}_${gz0}", currentUserId, x, gz0, WallOrientation.NORTH, nKind))
+                repository.upsertHomeWall(HomeWallSegment("w_${currentUserId}_N_${x}_${gz0 + preset.dTiles}", currentUserId, x, gz0 + preset.dTiles, WallOrientation.NORTH, sKind))
+            }
+            for (z in gz0 until (gz0 + preset.dTiles)) {
+                repository.upsertHomeWall(HomeWallSegment("w_${currentUserId}_W_${gx0}_${z}", currentUserId, gx0, z, WallOrientation.WEST, WallKind.SOLID))
+                repository.upsertHomeWall(HomeWallSegment("w_${currentUserId}_W_${gx0 + preset.wTiles}_${z}", currentUserId, gx0 + preset.wTiles, z, WallOrientation.WEST, WallKind.SOLID))
+            }
+            val furnList = when (preset) {
+                RoomPreset.BEDROOM -> listOf(FurnitureKind.BED to (gx0 to gz0), FurnitureKind.LAMP to (gx0 + 1 to gz0))
+                RoomPreset.KITCHEN -> listOf(FurnitureKind.FRIDGE to (gx0 to gz0), FurnitureKind.STOVE to (gx0 + 1 to gz0))
+                RoomPreset.BATHROOM -> listOf(FurnitureKind.SHOWER to (gx0 to gz0), FurnitureKind.TOILET to (gx0 + 1 to gz0))
+                RoomPreset.STUDY -> listOf(FurnitureKind.DESK to (gx0 to gz0), FurnitureKind.BOOKCASE to (gx0 + 1 to gz0))
+            }
+            for ((kind, pos) in furnList) {
+                val occupied = homeFurniture.value.any { it.gridX == pos.first && it.gridZ == pos.second }
+                if (!occupied) {
+                    repository.upsertHomeFurniture(
+                        PlacedFurniture("furn_${System.currentTimeMillis()}_${Random.nextInt(100, 999)}", currentUserId, kind, pos.first, pos.second, 0)
+                    )
+                }
+            }
+            showToast("${preset.label} inşa edildi!", "#4F6F61")
+        }
+    }
+
+    fun rotateSelectedItem(item: PlacedFurniture) {
+        viewModelScope.launch {
+            repository.upsertHomeFurniture(item.copy(rotationQuarter = (item.rotationQuarter + 1) % 4))
+        }
+    }
+
+    fun storeFurnitureToInventory(item: PlacedFurniture) {
+        viewModelScope.launch {
+            repository.deleteHomeFurniture(item.id)
+            repository.addInventoryItem(
+                userId = currentUserId,
+                category = InventoryCategory.FURNITURE,
+                refKey = item.kind.name,
+                title = item.kind.label,
+                value = item.kind.price
+            )
+            _selectedFurnitureId.value = null
+            _worldTapTarget.value = null
+            showToast("${item.kind.label} envantere kaldırıldı.", "#2F6E7E")
+        }
+    }
+
+    fun sellSelectedItem(item: PlacedFurniture) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val refund = (item.kind.price * 0.7f).toLong()
+        viewModelScope.launch {
+            repository.deleteHomeFurniture(item.id)
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money + refund)))
+            _selectedFurnitureId.value = null
+            showToast("${item.kind.label} satıldı (+${refund} ₺).", "#C99A4E")
+        }
+    }
+
+    fun applyHomeFloor(style: HomeFloorStyle) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.homeFloorStyle == style.name) return
+        if (profile.money < style.price) {
+            showToast("${style.label} için ${style.price} ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - style.price), "homeFloorStyle" to style.name))
+            showToast("Zemin ${style.label} olarak güncellendi!", "#4F6F61")
+        }
+    }
+
+    fun applyHomeWall(style: HomeWallStyle) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.homeWallStyle == style.name) return
+        if (profile.money < style.price) {
+            showToast("${style.label} için ${style.price} ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - style.price), "homeWallStyle" to style.name))
+            showToast("Duvar ${style.label} olarak boyandı!", "#4F6F61")
+        }
+    }
+
+    fun upgradeHomeTier() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.homeTier >= 5) {
+            showToast("Evin zaten en görkemli Boğaz Yalısı seviyesinde!", "#C99A4E")
+            return
+        }
+        val nextTier = profile.homeTier + 1
+        val nextSpec = homeTierSpecFor(nextTier)
+        val cost = nextSpec.upgradeCost
+        if (profile.money < cost) {
+            showToast("${nextSpec.title} yükseltmesi için $cost ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - cost),
+                    "homeTier" to nextTier,
+                    "reputation" to (profile.reputation + if (nextTier >= 4) 35 else 18)
+                )
+            )
+            val msg = if (nextSpec.hasPool) {
+                "Tebrikler! ${nextSpec.title} & Havuz açıldı! 🏊"
+            } else {
+                "Evin ${nextSpec.title} seviyesine yükseldi!"
+            }
+            showToast(msg, "#C99A4E")
+        }
+    }
+
+    // --- Interactive Sims 4 Furniture, Venues, Career & Inventory ---
+
+    fun useFurniture(item: PlacedFurniture) {
+        _worldTapTarget.value = null
+        val (standX, standZ) = furnitureFrontSpot(item)
+        val dist = hypot(_playerX.value - standX, _playerZ.value - standZ)
+        if (dist > 2.2f) {
+            pendingFurnitureUse = item
+            setPlayerWalkDestination(standX, standZ)
+            _activeActionLabel.value = "${item.kind.label} yanına gidiliyor"
+        } else {
+            executeFurnitureEffect(item)
+        }
+    }
+
+    private fun executeFurnitureEffect(item: PlacedFurniture) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (item.kind == FurnitureKind.DESK) {
+            openWritingDesk(VenueId.STUDIO, null)
+            return
+        }
+        val (fx, fz) = homeGridToWorld(item.gridX, item.gridZ)
+        val (standX, standZ) = furnitureFrontSpot(item)
+        val enterCenter = item.kind in setOf(
+            FurnitureKind.BED,
+            FurnitureKind.SOFA,
+            FurnitureKind.DINING_TABLE,
+            FurnitureKind.BATHTUB,
+            FurnitureKind.SHOWER,
+            FurnitureKind.RUG
+        )
+        if (enterCenter) {
+            _playerX.value = fx
+            _playerZ.value = fz
+        } else {
+            _playerX.value = standX
+            _playerZ.value = standZ
+            _playerFacing.value = atan2(fx - standX, fz - standZ)
+        }
+        _activeActionLabel.value = item.kind.actionLabel
+        actionResetMs = System.currentTimeMillis() + 2600L
+
+        viewModelScope.launch {
+            when (item.kind) {
+                FurnitureKind.BED -> {
+                    _isSleeping.value = true
+                    repository.updateProfileFields(currentUserId, mapOf("energy" to (profile.energy + 50).coerceAtMost(100)))
+                    showToast("Mışıl mışıl uyudun! +50 Enerji", "#4F6F61")
+                }
+                FurnitureKind.CRIB -> {
+                    if (profile.childName.isNotBlank()) {
+                        repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 26).coerceAtMost(100), "socialNeed" to (profile.socialNeed + 24).coerceAtMost(100)))
+                        showToast("${profile.childName} ile ilgilendin! +26 Eğlence, +24 Sosyal", "#E5B96B")
+                    } else {
+                        showToast("Çocuğun olduğunda beşiği kullanabilirsin.", "#2F6E7E")
+                    }
+                }
+                FurnitureKind.SOFA -> {
+                    _isSeated.value = true
+                    repository.updateProfileFields(currentUserId, mapOf("energy" to (profile.energy + 24).coerceAtMost(100), "funNeed" to (profile.funNeed + 20).coerceAtMost(100)))
+                    showToast("Kanepede dinlendin! +24 Enerji, +20 Eğlence", "#4F6F61")
+                }
+                FurnitureKind.TV_UNIT -> {
+                    _isSeated.value = true
+                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 36).coerceAtMost(100)))
+                    showToast("Film keyfi! +36 Eğlence", "#4675D8")
+                }
+                FurnitureKind.FRIDGE -> {
+                    repository.updateProfileFields(currentUserId, mapOf("hunger" to (profile.hunger + 38).coerceAtMost(100)))
+                    showToast("Buzdolabından atıştırmalık yedin! +38 Açlık", "#4F6F61")
+                }
+                FurnitureKind.STOVE -> {
+                    val bonus = if (profile.traitList().contains(SimTrait.FOODIE)) 15 else 0
+                    repository.updateProfileFields(currentUserId, mapOf("hunger" to (profile.hunger + 55 + bonus).coerceAtMost(100), "funNeed" to (profile.funNeed + 12).coerceAtMost(100)))
+                    repository.addInventoryItem(currentUserId, InventoryCategory.MEAL, "meal_home_${Random.nextInt(1, 4)}", "Ev Yapımı Akşam Yemeği", 180L)
+                    showToast("Lezzetli yemek pişirdin ve envantere porsiyon ekledin!", "#C99A4E")
+                }
+                FurnitureKind.DINING_TABLE -> {
+                    _isSeated.value = true
+                    repository.updateProfileFields(currentUserId, mapOf("hunger" to (profile.hunger + 32).coerceAtMost(100), "socialNeed" to (profile.socialNeed + 14).coerceAtMost(100)))
+                    showToast("Yemek masasında keyif! +32 Açlık, +14 Sosyal", "#4F6F61")
+                }
+                FurnitureKind.ESPRESSO -> {
+                    repository.updateProfileFields(currentUserId, mapOf("energy" to (profile.energy + 26).coerceAtMost(100), "inspiration" to (profile.inspiration + 14).coerceAtMost(100)))
+                    showToast("Taze espresso! +26 Enerji, +14 İlham", "#C99A4E")
+                }
+                FurnitureKind.SHOWER -> {
+                    repository.updateProfileFields(currentUserId, mapOf("hygiene" to (profile.hygiene + 60).coerceAtMost(100)))
+                    showToast("Ferahlatıcı duş! +60 Hijyen", "#4F93A8")
+                }
+                FurnitureKind.BATHTUB -> {
+                    repository.updateProfileFields(currentUserId, mapOf("hygiene" to (profile.hygiene + 65).coerceAtMost(100), "funNeed" to (profile.funNeed + 18).coerceAtMost(100)))
+                    showToast("Köpüklü banyo! +65 Hijyen, +18 Eğlence", "#4F93A8")
+                }
+                FurnitureKind.TOILET -> {
+                    repository.updateProfileFields(currentUserId, mapOf("hygiene" to (profile.hygiene + 28).coerceAtMost(100)))
+                    showToast("El yüz yıkandı! +28 Hijyen", "#4F93A8")
+                }
+                FurnitureKind.BOOKCASE -> {
+                    repository.updateProfileFields(currentUserId, mapOf("inspiration" to (profile.inspiration + 26).coerceAtMost(100), "funNeed" to (profile.funNeed + 20).coerceAtMost(100)))
+                    showToast("Kitap okudun! +26 İlham, +20 Eğlence", "#2F6E7E")
+                }
+                FurnitureKind.EASEL -> {
+                    val creativeBonus = if (profile.traitList().contains(SimTrait.CREATIVE)) 14 else 0
+                    repository.updateProfileFields(currentUserId, mapOf("inspiration" to (profile.inspiration + 28).coerceAtMost(100), "funNeed" to (profile.funNeed + 20).coerceAtMost(100)))
+                    repository.addInventoryItem(currentUserId, InventoryCategory.ART, "painting_${System.currentTimeMillis()}", "Moda Manzarası Tablosu", 340L + creativeBonus * 10L)
+                    showToast("Yeni tablo çizdin! Envanterden satabilirsin.", "#C99A4E")
+                }
+                FurnitureKind.PIANO -> {
+                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 40).coerceAtMost(100), "inspiration" to (profile.inspiration + 22).coerceAtMost(100), "reputation" to (profile.reputation + 4)))
+                    showToast("Piyano resitali! +40 Eğlence, +22 İlham", "#C99A4E")
+                }
+                FurnitureKind.PLANT -> {
+                    repository.updateProfileFields(currentUserId, mapOf("inspiration" to (profile.inspiration + 12).coerceAtMost(100)))
+                    showToast("Bitkiyi suladın! +12 İlham", "#4F6F61")
+                }
+                FurnitureKind.LAMP -> {
+                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 10).coerceAtMost(100)))
+                    showToast("Sıcak oda aydınlatması açıldı!", "#C99A4E")
+                }
+                FurnitureKind.RUG -> {
+                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 14).coerceAtMost(100)))
+                    showToast("Evin havası değişti! +14 Eğlence", "#C99A4E")
+                }
+                FurnitureKind.DESK -> Unit
+            }
+        }
+    }
+
+    fun petCat(cat: StreetCatState) {
+        _worldTapTarget.value = null
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val purrUntil = System.currentTimeMillis() + 5000L
+        _liveCats.value = _liveCats.value.map {
+            if (it.id == cat.id) it.copy(purringUntilMs = purrUntil) else it
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "funNeed" to (profile.funNeed + 14).coerceAtMost(100),
+                    "inspiration" to (profile.inspiration + 10).coerceAtMost(100),
+                    "socialNeed" to (profile.socialNeed + 8).coerceAtMost(100)
+                )
+            )
+            showToast("${cat.name} mırlayarak kucağına sürtündü! +14 Eğlence, +10 İlham", "#C99A4E")
+        }
+    }
+
+    fun walkToVenueAndUse(venue: DistrictVenue) {
+        _worldTapTarget.value = null
+        if (_activePanel.value == ActivePanel.WORLD_MAP) {
+            _activePanel.value = ActivePanel.NONE
+        }
+        pendingVenueInteract = venue
+        val doorZ = if (venue == DistrictVenue.PIER) venue.z - 2f else venue.z + venue.depth * 0.5f + 1.4f
+        setPlayerWalkDestination(venue.x, doorZ)
+        _activeActionLabel.value = "${venue.title} (${venue.districtLabel}) yönüne yürünüyor"
+    }
+
+    fun travelToVenue(venue: DistrictVenue) {
+        _worldTapTarget.value = null
+        _activePanel.value = ActivePanel.NONE
+        val doorZ = if (venue == DistrictVenue.PIER) venue.z - 2f else venue.z + venue.depth * 0.5f + 1.4f
+        _playerX.value = venue.x
+        _playerZ.value = doorZ
+        walkTarget = null
+        pendingSubWaypoint = null
+        pendingVenueInteract = null
+        _activeActionLabel.value = null
+        showToast("${venue.districtLabel} · ${venue.title} önüne geldin!", "#2F6E7E")
+        executeVenueInteraction(venue)
+    }
+
+    private fun executeVenueInteraction(venue: DistrictVenue) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (venue.isPublisher) {
+            openPublisherMeeting(venue)
+            return
+        }
+        when (venue) {
+            DistrictVenue.CAFE -> {
+                if (profile.money >= 90L) {
+                    viewModelScope.launch {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf(
+                                "money" to (profile.money - 90L),
+                                "hunger" to (profile.hunger + 34).coerceAtMost(100),
+                                "energy" to (profile.energy + 24).coerceAtMost(100),
+                                "socialNeed" to (profile.socialNeed + 18).coerceAtMost(100),
+                                "inspiration" to (profile.inspiration + 12).coerceAtMost(100)
+                            )
+                        )
+                        showToast("Moda Kafe'de kahve & kruvasan! +34 Açlık, +24 Enerji", "#C99A4E")
+                    }
+                } else showToast("Kafe siparişi için 90 ₺ gerekli.", "#A84A35")
+            }
+            DistrictVenue.TEA_GARDEN -> {
+                viewModelScope.launch {
+                    val cost = if (profile.money >= 40L) 40L else 0L
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "money" to (profile.money - cost),
+                            "inspiration" to (profile.inspiration + 24).coerceAtMost(100),
+                            "funNeed" to (profile.funNeed + 20).coerceAtMost(100),
+                            "socialNeed" to (profile.socialNeed + 18).coerceAtMost(100)
+                        )
+                    )
+                    showToast("Moda Çay Bahçesi'nde semaver çayı & deniz havası! +24 İlham", "#2F6E7E")
+                }
+            }
+            DistrictVenue.BOOKSTORE -> {
+                openWritingDesk(VenueId.LIBRARY, null)
+            }
+            DistrictVenue.OFFICE -> goToWork()
+            DistrictVenue.PARK -> {
+                viewModelScope.launch {
+                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 28).coerceAtMost(100), "energy" to (profile.energy + 14).coerceAtMost(100)))
+                    showToast("Sahil Parkı'nda temiz hava! +28 Eğlence", "#4F6F61")
+                }
+            }
+            DistrictVenue.MARKET -> {
+                viewModelScope.launch {
+                    if (profile.money >= 160L) {
+                        repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - 160L)))
+                        repository.addInventoryItem(currentUserId, InventoryCategory.GIFT, "gift_flowers_${System.currentTimeMillis()}", "Kırmızı Gül Buketi", 160L)
+                        showToast("Envantere hediye gül buketi eklendi!", "#C86475")
+                    } else showToast("Market hediyesi için 160 ₺ gerekli.", "#A84A35")
+                }
+            }
+            DistrictVenue.PIER -> {
+                viewModelScope.launch {
+                    repository.updateProfileFields(currentUserId, mapOf("inspiration" to (profile.inspiration + 26).coerceAtMost(100), "funNeed" to (profile.funNeed + 20).coerceAtMost(100)))
+                    showToast("Marmara İskelesi'nde gün batımı & vapur sesi! +26 İlham", "#2F6E7E")
+                }
+            }
+            DistrictVenue.WORKPLACE -> goToWork()
+            DistrictVenue.COURTHOUSE -> openCourthouse()
+            DistrictVenue.HOSPITAL -> _activePanel.value = ActivePanel.HOSPITAL
+            DistrictVenue.PHARMACY -> _activePanel.value = ActivePanel.PHARMACY
+            DistrictVenue.CINEMA -> _activePanel.value = ActivePanel.CINEMA
+            else -> Unit
+        }
+    }
+
+    // --- Live In-Person Publisher Interview (5-Step Branching Dialogue Engine) ---
+
+    private fun personalityForHouse(house: PublisherHouse): EditorPersonality = when {
+        house.name.contains("Pera", ignoreCase = true) -> EditorPersonality.LITERARY
+        house.name.contains("Bosphorus", ignoreCase = true) -> EditorPersonality.HISTORICAL
+        house.name.contains("Anadolu", ignoreCase = true) -> EditorPersonality.INTELLECTUAL
+        house.name.contains("Marmara", ignoreCase = true) -> EditorPersonality.COMMERCIAL
+        else -> EditorPersonality.MODERN_URBAN
+    }
+
+    private fun buildChoicesForStep(
+        step: MeetingStep,
+        house: PublisherHouse,
+        personality: EditorPersonality,
+        ms: Manuscript?,
+        trust: Int,
+        persuasion: Int,
+        promoGranted: Boolean
+    ): List<MeetingChoice> {
+        val title = ms?.title?.ifBlank { "dosyanız" } ?: "taslağınız"
+        return when (step) {
+            MeetingStep.GREETING -> listOf(
+                MeetingChoice(
+                    id = "greet_warm",
+                    label = "Samimi & Mütevazı Giriş",
+                    subtitle = "Çay için teşekkür edip kitaba duyduğun heyecanı paylaş",
+                    toneTag = "Samimi",
+                    spokenText = "Çayınız için teşekkürler ${house.editorName}. Yıllardır ${house.name} kitaplarıyla büyüdüm; burada olmak benim için çok özel.",
+                    trustDelta = if (personality == EditorPersonality.MODERN_URBAN || personality == EditorPersonality.LITERARY) 12 else 7,
+                    persuasionDelta = 4,
+                    editorReply = "Ne güzel söylediniz! Yazarlarımızla uzun soluklu dostluklar kurmayı severiz. Hadi dosyanıza geçelim: “$title” tek cümlede neyi anlatıyor ve okurda nasıl bir iz bırakacak?"
+                ),
+                MeetingChoice(
+                    id = "greet_confident",
+                    label = "Profesyonel & İddialı Giriş",
+                    subtitle = "Piyasa hedefi ve eserinin potansiyeliyle masaya otur",
+                    toneTag = "Profesyonel",
+                    spokenText = "Zaman ayırdığınız için teşekkürler. “$title” bu sezon ${house.specialty.lowercase()} rafında ciddi bir boşluğu dolduracak.",
+                    trustDelta = if (personality == EditorPersonality.COMMERCIAL || personality == EditorPersonality.HISTORICAL) 10 else 2,
+                    persuasionDelta = if (personality == EditorPersonality.COMMERCIAL) 12 else 7,
+                    editorReply = "Kendinize güvenmeniz hoşuma gitti. Yayın kurulu da tam bu netliği arıyor. Peki söyleyin: “$title” okura nasıl bir dünya vaat ediyor, hedef kitleniz kim?"
+                ),
+                MeetingChoice(
+                    id = "greet_artistic",
+                    label = "Edebi & Düşünsel Giriş",
+                    subtitle = "İstanbul sokaklarından doğan ilham hikâyesini anlat",
+                    toneTag = "Edebi",
+                    spokenText = "Bu metni gece yarıları Moda sahilinde ve Cağaloğlu notlarında demledim; aceleye gelmiş bir hikâye değil.",
+                    trustDelta = if (personality == EditorPersonality.LITERARY || personality == EditorPersonality.INTELLECTUAL) 13 else 5,
+                    persuasionDelta = 8,
+                    editorReply = "Demlenmiş metinlerin kokusu ilk sayfadan anlaşılır. Dinlemeye hazırım: “$title” benzer kitaplardan hangi yönüyle ayrılıyor?"
+                )
+            )
+
+            MeetingStep.PITCH -> listOf(
+                MeetingChoice(
+                    id = "pitch_literary",
+                    label = "Karakter & İnsan Ruhunu Vurgula",
+                    subtitle = "İç dünyalar, dil işçiliği ve kalıcı edebiyat iddiası",
+                    toneTag = "Edebi Derinlik",
+                    spokenText = "“$title”, olaydan çok karakterlerin iç çatışmasını ve İstanbul'un sessiz hafızasını anlatıyor; yıllar sonra da okunsun istedim.",
+                    trustDelta = if (personality == EditorPersonality.LITERARY || personality == EditorPersonality.INTELLECTUAL) 14 else 4,
+                    persuasionDelta = if (personality == EditorPersonality.LITERARY || personality == EditorPersonality.INTELLECTUAL) 15 else 5,
+                    editorReply = when (personality) {
+                        EditorPersonality.LITERARY, EditorPersonality.INTELLECTUAL ->
+                            "Tam da bizim okurumuzun aradığı şey bu! Yine de açık konuşayım: dosyayı okurken birkaç kritik not aldım."
+                        else ->
+                            "Üslubunuz kıymetli. Ticari ritmi biraz konuşmamız gerekecek ama dürüst eleştirilerimi paylaşayım."
+                    }
+                ),
+                MeetingChoice(
+                    id = "pitch_commercial",
+                    label = "Tempo, Merak & Okur Kitlesini Anlat",
+                    subtitle = "Sayfa çevirten kurgu, geniş genç okur ve seri potansiyeli",
+                    toneTag = "Ticari Güç",
+                    spokenText = "İlk bölümde okuru yakalayan güçlü bir düğüm var. Sosyal medyada ve kitap kulüplerinde hızla konuşulacak bir ritim kurdum.",
+                    trustDelta = if (personality == EditorPersonality.COMMERCIAL) 12 else 3,
+                    persuasionDelta = if (personality == EditorPersonality.COMMERCIAL) 16 else 6,
+                    editorReply = when (personality) {
+                        EditorPersonality.COMMERCIAL ->
+                            "Harika! Satış ekibimiz böyle net bir vizyonu sever. Şimdi editörlük masasında gördüğüm notlara bakalım."
+                        else ->
+                            "Ritmi düşünmeniz iyi; ama biz sadece hızlı tüketilen değil, iz bırakan metin isteriz. Dosya notlarıma geçelim."
+                    }
+                ),
+                MeetingChoice(
+                    id = "pitch_atmosphere",
+                    label = "Dönem, Mekân & Araştırma Derinliğini Sun",
+                    subtitle = "Gerçek mekânlar, titiz gözlem ve özgün atmosfer",
+                    toneTag = "Atmosfer",
+                    spokenText = "Her sahneyi yerinde gözlemleyerek yazdım; vapurlardan sahaflara kadar İstanbul'un dokusu hikâyenin yaşayan bir karakteri.",
+                    trustDelta = if (personality == EditorPersonality.HISTORICAL || personality == EditorPersonality.MODERN_URBAN) 14 else 6,
+                    persuasionDelta = if (personality == EditorPersonality.HISTORICAL || personality == EditorPersonality.MODERN_URBAN) 14 else 7,
+                    editorReply = "Mekân duygusu gerçekten canlı! Şimdi samimi bir dosya değerlendirmesi yapıp ardından şartları konuşalım."
+                )
+            )
+
+            MeetingStep.CRITIQUE -> {
+                val wordInfo = if ((ms?.wordCount ?: 0) < 120) {
+                    "Metnin hacmi henüz biraz kısa ama özü sağlam."
+                } else {
+                    "Anlatı hacmi ve sahne geçişleri oturmuş görünüyor."
+                }
+                listOf(
+                    MeetingChoice(
+                        id = "crit_open",
+                        label = "Eleştiriye Açık & İşbirlikçi Ol",
+                        subtitle = "Editörle ortak çalışmaya ve gerekirse revizyona sıcak bak",
+                        toneTag = "İşbirlikçi",
+                        spokenText = "Çok haklı bir gözlem. $wordInfo İyi bir editörün dokunuşuyla metnin çok daha güçleneceğine inanıyorum.",
+                        trustDelta = 15,
+                        persuasionDelta = 10,
+                        editorReply = "Bir yazarın eleştiriye bu kadar açık olması bizim için en büyük güvence! Şimdi sözleşme şartlarını ve karşılıklı teklifleri masaya yatıralım."
+                    ),
+                    MeetingChoice(
+                        id = "crit_defend",
+                        label = "Sanatsal Tercihini Saygıyla Savun",
+                        subtitle = "Neden bu tempoyu seçtiğini güçlü gerekçeyle açıkla",
+                        toneTag = "Kararlı",
+                        spokenText = "O sessiz bölümleri bilerek bıraktım; okurun nefes alıp karakterle bağ kurması finaldeki kırılmayı büyütüyor.",
+                        trustDelta = if (personality == EditorPersonality.LITERARY || personality == EditorPersonality.INTELLECTUAL) 10 else 2,
+                        persuasionDelta = 13,
+                        editorReply = "Gerekçeniz güçlü; ne yaptığını bilen yazarla tartışmak keyifli. Haydi telif, avans ve baskı koşullarını konuşalım."
+                    ),
+                    MeetingChoice(
+                        id = "crit_plan",
+                        label = "Somut Revizyon & Lansman Planı Öner",
+                        subtitle = "Hem editör notlarını uygula hem de tanıtım takvimini sor",
+                        toneTag = "Stratejik",
+                        spokenText = "Notlarınızı maddeler halinde alıp hızlıca dönebilirim; aynı anda kapak ve lansman sürecini de planlamamız harika olur.",
+                        trustDelta = 11,
+                        persuasionDelta = 12,
+                        editorReply = "Profesyonel yaklaşımınız kurulumuzu etkiledi. Şimdi teklif ve karşı teklif aşamasına geçiyoruz!"
+                    )
+                )
+            }
+
+            MeetingStep.NEGOTIATION -> buildList {
+                add(
+                    MeetingChoice(
+                        id = "neg_royalty",
+                        label = "Telif Oranında Artış İste",
+                        subtitle = if (persuasion >= 52 && trust >= 48) "Güçlü şans · +%2–3 telif" else "Riskli · İkna biraz düşük",
+                        toneTag = "Karşı Teklif",
+                        spokenText = "Uzun vadeli motivasyon için telif oranımızda birkaç puanlık iyileştirme yapabilir miyiz?",
+                        trustDelta = if (persuasion >= 52 && trust >= 48) -2 else -9,
+                        persuasionDelta = -4,
+                        royaltyDelta = if (persuasion >= 52 && trust >= 48) (if (persuasion >= 75) 3 else 2) else 0,
+                        editorReply = if (persuasion >= 52 && trust >= 48) {
+                            "Emeğinize saygı duyuyoruz; telif oranınızı yukarı çekelim."
+                        } else {
+                            "Bu aşamada ilk baskı riskini biz taşıyoruz, telifte bu kadar esneyemiyoruz."
+                        }
+                    )
+                )
+                add(
+                    MeetingChoice(
+                        id = "neg_advance",
+                        label = "Avans Güvencesi Talep Et",
+                        subtitle = if (persuasion >= 56) "Yüksek şans · +%25 avans" else "Orta risk · Güven önemli",
+                        toneTag = "Finansal",
+                        spokenText = "Yazım ve tanıtım sürecine tamamen odaklanabilmem için avans tutarında artış talep ediyorum.",
+                        trustDelta = if (persuasion >= 56) -3 else -10,
+                        persuasionDelta = -5,
+                        advanceFactor = if (persuasion >= 56) 1.25f else 1f,
+                        editorReply = if (persuasion >= 56) {
+                            "Dosyanıza inanıyoruz; bütçeyi zorlayıp avansınızı artırabiliriz."
+                        } else {
+                            "Bu bütçe artışı için önce ilk baskının satış performansını görmemiz gerekiyor."
+                        }
+                    )
+                )
+                add(
+                    MeetingChoice(
+                        id = "neg_printrun",
+                        label = "Daha Geniş İlk Baskı & Dağıtım",
+                        subtitle = if (persuasion >= 52) "İlk baskı +1000 adet" else "Önce küçük baskı önerilir",
+                        toneTag = "Tiraj",
+                        spokenText = "Kitabın tüm bağımsız ve zincir kitapçılarda görünür olması için ilk baskıyı artırabilir miyiz?",
+                        trustDelta = if (persuasion >= 52) 1 else -6,
+                        persuasionDelta = -3,
+                        printRunDelta = if (persuasion >= 52) 1000 else 0,
+                        editorReply = if (persuasion >= 52) {
+                            "Dağıtım ağımızla görüştük; ilk baskıyı 1000 adet yükseltmeye onay veriyoruz!"
+                        } else {
+                            "İlk baskıda temkinli başlayıp tükenirse hızla 2. baskıya gitmek daha sağlıklı."
+                        }
+                    )
+                )
+                if (!promoGranted) {
+                    add(
+                        MeetingChoice(
+                            id = "neg_promo",
+                            label = "İmza Günü & Vitrin Tanıtım Desteği",
+                            subtitle = "Kabul edilirse çıkışta +İtibar & +Okur bonusu",
+                            toneTag = "Tanıtım",
+                            spokenText = "Teliften çok okurla buluşmak benim için önemli; lansman, vitrin ve imza günü desteği alabilir miyim?",
+                            trustDelta = 6,
+                            persuasionDelta = 4,
+                            grantsPromoSupport = true,
+                            editorReply = "Harika bir öncelik! Çıkış haftasında Moda ve Beyoğlu kitapçılarında imza günü ile vitrin desteği sözü veriyoruz."
+                        )
+                    )
+                }
+            }
+
+            MeetingStep.DECISION -> emptyList()
+        }
+    }
+
+    fun openPublisherMeeting(venue: DistrictVenue) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val house = TURKISH_PUBLISHERS.firstOrNull { it.name.equals(venue.publisherHouseName, ignoreCase = true) }
+            ?: TURKISH_PUBLISHERS.first()
+        val personality = personalityForHouse(house)
+        val firstDraft = manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
+            ?: manuscripts.value.firstOrNull()
+        val mood = computeSimMood(profile, _activeActionLabel.value)
+        val (bonusPct, bonusLabel) = computeWritingMoodBonus(mood, _simMinuteOfDay.value)
+        val baseTrust = (50 + (profile.reputation / 4) + (bonusPct.coerceAtLeast(0) / 2)).coerceIn(30, 88)
+        val basePersuasion = ((firstDraft?.quality ?: 40) + (profile.reputation / 3) + bonusPct).coerceIn(22, 92)
+        val openingLine = "Hoş geldiniz ${profile.penName}! Ben ${house.editorName} (${house.name}). Çayınız sıcakken rahatça konuşalım; dosyanızı heyecanla bekliyoruz."
+
+        _publisherMeeting.value = PublisherMeetingState(
+            venue = venue,
+            house = house,
+            editorPersonality = personality,
+            step = MeetingStep.GREETING,
+            selectedManuscriptId = firstDraft?.id ?: "",
+            offeredRoyalty = house.royaltyRate,
+            offeredAdvance = house.advanceBase,
+            offeredContractYears = 3,
+            offeredPrintRun = 1000,
+            trustScore = baseTrust,
+            persuasionScore = basePersuasion,
+            promoSupportGranted = false,
+            roundsLeft = 3,
+            moodBonusPct = bonusPct,
+            moodBonusLabel = bonusLabel,
+            decision = "NEGOTIATING",
+            lastEditorReply = openingLine,
+            transcript = listOf(
+                MeetingDialogueLine(
+                    speaker = house.editorName,
+                    text = openingLine,
+                    isEditor = true,
+                    toneTag = personality.label
+                )
+            ),
+            currentChoices = buildChoicesForStep(
+                step = MeetingStep.GREETING,
+                house = house,
+                personality = personality,
+                ms = firstDraft,
+                trust = baseTrust,
+                persuasion = basePersuasion,
+                promoGranted = false
+            )
+        )
+        _activePanel.value = ActivePanel.PUBLISHER_MEETING
+    }
+
+    fun selectMeetingManuscript(ms: Manuscript) {
+        val cur = _publisherMeeting.value ?: return
+        if (cur.decision != "NEGOTIATING") return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val contractDelta = when (cur.offeredContractYears) {
+            2 -> -6
+            5 -> 6
+            else -> 0
+        }
+        val basePersuasion = (ms.quality + (profile.reputation / 3) + cur.moodBonusPct + contractDelta).coerceIn(20, 95)
+        val note = "“${ms.title}” (${ms.genre} · ${ms.wordCount} kelime · Kalite ${ms.quality}) dosyasını masaya aldık."
+        _publisherMeeting.value = cur.copy(
+            selectedManuscriptId = ms.id,
+            persuasionScore = basePersuasion,
+            lastEditorReply = note,
+            transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, note, isEditor = true, toneTag = "Dosya"),
+            currentChoices = buildChoicesForStep(cur.step, cur.house, cur.editorPersonality, ms, cur.trustScore, basePersuasion, cur.promoSupportGranted)
+        )
+    }
+
+    fun selectMeetingContractYears(years: Int) {
+        val cur = _publisherMeeting.value ?: return
+        if (cur.decision != "NEGOTIATING") return
+        val oldDelta = when (cur.offeredContractYears) {
+            2 -> -6
+            5 -> 6
+            else -> 0
+        }
+        val newDelta = when (years) {
+            2 -> -6
+            5 -> 6
+            else -> 0
+        }
+        val adjusted = (cur.persuasionScore - oldDelta + newDelta).coerceIn(15, 100)
+        val trustAdjust = when (years) {
+            5 -> 4
+            2 -> -3
+            else -> 0
+        }
+        val nextTrust = (cur.trustScore + trustAdjust).coerceIn(10, 100)
+        val note = when (years) {
+            2 -> "2 yıllık kısa sözleşme istediniz; yatırım riski nedeniyle biraz daha güven bekliyoruz."
+            5 -> "5 yıllık uzun vadeli ortaklık yayın kurulumuzu çok memnun etti."
+            else -> "Standart 3 yıllık yayın hakkı sözleşmesi masada."
+        }
+        val ms = manuscripts.value.firstOrNull { it.id == cur.selectedManuscriptId }
+        _publisherMeeting.value = cur.copy(
+            offeredContractYears = years,
+            persuasionScore = adjusted,
+            trustScore = nextTrust,
+            lastEditorReply = note,
+            transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, note, isEditor = true, toneTag = "$years Yıl"),
+            currentChoices = buildChoicesForStep(cur.step, cur.house, cur.editorPersonality, ms, nextTrust, adjusted, cur.promoSupportGranted)
+        )
+    }
+
+    fun answerMeetingChoice(choice: MeetingChoice) {
+        val cur = _publisherMeeting.value ?: return
+        if (cur.decision != "NEGOTIATING") return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val ms = manuscripts.value.firstOrNull { it.id == cur.selectedManuscriptId }
+
+        val nextTrust = (cur.trustScore + choice.trustDelta).coerceIn(10, 100)
+        val nextPersuasion = (cur.persuasionScore + choice.persuasionDelta).coerceIn(10, 100)
+        val nextRoyalty = (cur.offeredRoyalty + choice.royaltyDelta).coerceIn(6, 28)
+        val nextAdvance = (cur.offeredAdvance * choice.advanceFactor).toInt().coerceAtLeast(cur.house.advanceBase)
+        val nextPrintRun = (cur.offeredPrintRun + choice.printRunDelta).coerceIn(500, 5000)
+        val nextPromo = cur.promoSupportGranted || choice.grantsPromoSupport
+
+        val nextTranscript = cur.transcript + listOf(
+            MeetingDialogueLine(profile.penName.ifBlank { "Yazar" }, choice.spokenText, isEditor = false, toneTag = choice.toneTag),
+            MeetingDialogueLine(cur.house.editorName, choice.editorReply, isEditor = true, toneTag = cur.editorPersonality.label)
+        )
+
+        val nextStep: MeetingStep
+        val nextRoundsLeft: Int
+        when (cur.step) {
+            MeetingStep.GREETING -> {
+                nextStep = MeetingStep.PITCH
+                nextRoundsLeft = cur.roundsLeft
+            }
+            MeetingStep.PITCH -> {
+                nextStep = MeetingStep.CRITIQUE
+                nextRoundsLeft = cur.roundsLeft
+            }
+            MeetingStep.CRITIQUE -> {
+                nextStep = MeetingStep.NEGOTIATION
+                nextRoundsLeft = 3
+            }
+            MeetingStep.NEGOTIATION -> {
+                nextRoundsLeft = (cur.roundsLeft - 1).coerceAtLeast(0)
+                nextStep = if (nextRoundsLeft <= 0) MeetingStep.DECISION else MeetingStep.NEGOTIATION
+            }
+            MeetingStep.DECISION -> {
+                nextStep = MeetingStep.DECISION
+                nextRoundsLeft = 0
+            }
+        }
+
+        _publisherMeeting.value = cur.copy(
+            step = nextStep,
+            trustScore = nextTrust,
+            persuasionScore = nextPersuasion,
+            offeredRoyalty = nextRoyalty,
+            offeredAdvance = nextAdvance,
+            offeredPrintRun = nextPrintRun,
+            promoSupportGranted = nextPromo,
+            roundsLeft = nextRoundsLeft,
+            lastEditorReply = choice.editorReply,
+            transcript = nextTranscript,
+            currentChoices = buildChoicesForStep(
+                step = nextStep,
+                house = cur.house,
+                personality = cur.editorPersonality,
+                ms = ms,
+                trust = nextTrust,
+                persuasion = nextPersuasion,
+                promoGranted = nextPromo
+            )
+        )
+    }
+
+    fun finalizePublisherDeal() {
+        val cur = _publisherMeeting.value ?: return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val ms = manuscripts.value.firstOrNull { it.id == cur.selectedManuscriptId }
+        if (ms == null) {
+            val reply = "Önce masaya koyacağımız bir taslak dosya seçmelisiniz (veya Yazı Masası'nda yeni bir dosya oluşturun)."
+            _publisherMeeting.value = cur.copy(
+                lastEditorReply = reply,
+                transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, reply, isEditor = true, toneTag = "Not")
+            )
+            return
+        }
+        val effectiveQuality = ms.quality + cur.moodBonusPct
+        val combinedScore = (cur.persuasionScore * 0.6f + cur.trustScore * 0.4f).toInt()
+        val directAccept = combinedScore >= 56 || effectiveQuality >= cur.house.minQuality
+        val conditionalRevision = !directAccept && (combinedScore >= 40 || effectiveQuality >= cur.house.minQuality - 14)
+
+        if (conditionalRevision) {
+            val reply = "Sesinizi ve samimiyetinizi beğendik; fakat 1. ve 3. bölümlerde tempo ile karakter derinliği revizyonu istiyoruz. Revizyon listesini kabul ederseniz ikinci randevuda imzalayalım!"
+            _publisherMeeting.value = cur.copy(
+                step = MeetingStep.DECISION,
+                decision = "REVISION",
+                lastEditorReply = reply,
+                transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, reply, isEditor = true, toneTag = "Revizyon Şartlı"),
+                currentChoices = emptyList()
+            )
+            return
+        }
+
+        if (!directAccept) {
+            val reply = "Şimdilik dosya olgunlaşmamış görünüyor ama tanıştığımıza çok memnun oldum. Dosyayı güçlendirip tekrar çayımıza bekleriz."
+            _publisherMeeting.value = cur.copy(
+                step = MeetingStep.DECISION,
+                decision = "REJECTED",
+                lastEditorReply = reply,
+                transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, reply, isEditor = true, toneTag = "Kapanış"),
+                currentChoices = emptyList()
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            val advancePaid = cur.offeredAdvance / 2L
+            val promoBonusRep = if (cur.promoSupportGranted) 12 else 0
+            val promoBonusReaders = if (cur.promoSupportGranted) 30 else 0
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "publisherMode" to PublisherMode.TRADITIONAL.name,
+                    "publisherName" to cur.house.name,
+                    "royaltyRate" to cur.offeredRoyalty,
+                    "advanceAmount" to cur.offeredAdvance,
+                    "contractYears" to cur.offeredContractYears,
+                    "printRun" to cur.offeredPrintRun,
+                    "revisionRequired" to false,
+                    "revisionNote" to "",
+                    "stage" to PublishingStage.CONTRACT.name,
+                    "stageProgress" to 60
+                )
+            )
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money + advancePaid),
+                    "reputation" to (profile.reputation + 28 + promoBonusRep),
+                    "readers" to (profile.readers + 40 + promoBonusReaders),
+                    "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
+                )
+            )
+            val promoLine = if (cur.promoSupportGranted) " Ayrıca vitrin ve imza günü desteği sözleşmede yer aldı!" else ""
+            val reply = "El sıkışalım! “${ms.title}” için ${cur.offeredContractYears} yıllık sözleşmeyi imzaladık. %${cur.offeredRoyalty} telif, ${cur.offeredPrintRun} adet ilk baskı ve +$advancePaid ₺ avans hesabınızda!$promoLine"
+            _publisherMeeting.value = cur.copy(
+                step = MeetingStep.DECISION,
+                decision = "ACCEPTED",
+                lastEditorReply = reply,
+                transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, reply, isEditor = true, toneTag = "İmzalandı ✓"),
+                currentChoices = emptyList()
+            )
+            showToast("${cur.house.name} ile sözleşme imzalandı! (+$advancePaid ₺ avans)", "#C99A4E")
+        }
+    }
+
+    fun acceptRevisionOffer() {
+        val cur = _publisherMeeting.value ?: return
+        val ms = manuscripts.value.firstOrNull { it.id == cur.selectedManuscriptId } ?: return
+        viewModelScope.launch {
+            val note = "${cur.house.editorName}: 1. ve 3. bölümlerde tempo, diyalog ritmi ve karakter motivasyonunu güçlendir."
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "publisherMode" to PublisherMode.TRADITIONAL.name,
+                    "publisherName" to cur.house.name,
+                    "royaltyRate" to cur.offeredRoyalty,
+                    "advanceAmount" to cur.offeredAdvance,
+                    "contractYears" to cur.offeredContractYears,
+                    "printRun" to cur.offeredPrintRun,
+                    "revisionRequired" to true,
+                    "revisionNote" to note,
+                    "stage" to PublishingStage.BOARD_REVIEW.name,
+                    "stageProgress" to 70
+                )
+            )
+            val reply = "Çok profesyonel bir duruş! Revizyon notlarını Dosyalarım panelinden tamamladığınızda doğrudan sözleşmeye geçeceğiz."
+            _publisherMeeting.value = cur.copy(
+                decision = "ACCEPTED",
+                lastEditorReply = reply,
+                transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, reply, isEditor = true, toneTag = "2. Randevu"),
+                currentChoices = emptyList()
+            )
+            showToast("Revizyon şartlı kabul alındı! Dosyalarım'dan tamamla.", "#E59535")
+        }
+    }
+
+    // --- Career Actions ---
+
+    fun selectCareer(career: SimCareer) {
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "careerId" to career.name,
+                    "careerLevel" to 1,
+                    "workProgress" to 0,
+                    "isWorking" to false
+                )
+            )
+            showToast("Yeni mesleğin: ${career.title}!", "#2F6E7E")
+        }
+    }
+
+    fun goToWork() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.isWorking) return
+        val career = profile.careerEnum()
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("isWorking" to true))
+            _activeActionLabel.value = "${career.title} mesaisinde"
+            showToast("${career.venueName} mesaisi başladı!", "#4675D8")
+        }
+    }
+
+    // --- Social, Romance, Marriage & Children ---
+
+    fun interactWithNpc(sim: SimNpcState, interaction: SimInteraction) {
+        _worldTapTarget.value = null
+        val dist = hypot(_playerX.value - sim.posX, _playerZ.value - sim.posZ)
+        if (dist > 2.6f) {
+            pendingSimInteract = sim to interaction
+            setPlayerWalkDestination(sim.posX - 1.1f, sim.posZ)
+            _activeActionLabel.value = "${sim.name} yanına gidiliyor"
+        } else {
+            executeSimInteraction(sim, interaction)
+        }
+    }
+
+    private fun executeSimInteraction(sim: SimNpcState, interaction: SimInteraction) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val traits = profile.traitList()
+        val socialMult = if (traits.contains(SimTrait.SOCIAL_BUTTERFLY)) 1.3f else 1.0f
+        val romanticMult = if (traits.contains(SimTrait.ROMANTIC) || profile.aspirationEnum() == SimAspiration.SOULMATE) 1.3f else 1.0f
+
+        var fGain = 0
+        var rGain = 0
+        var socialGain = 16
+        var funGain = 8
+        var msg = ""
+
+        when (interaction) {
+            SimInteraction.GREET -> {
+                fGain = (8 * socialMult).roundToInt()
+                msg = "${sim.name} ile içten selamlaştın!"
+            }
+            SimInteraction.CHAT -> {
+                fGain = (12 * socialMult).roundToInt()
+                socialGain = 26
+                msg = "${sim.name} ile keyifli sohbet! +Sosyal"
+            }
+            SimInteraction.JOKE -> {
+                fGain = (14 * socialMult).roundToInt()
+                funGain = 26
+                msg = "${sim.name} şakana kahkahalarla güldü!"
+            }
+            SimInteraction.COMPLIMENT -> {
+                fGain = (10 * socialMult).roundToInt()
+                rGain = (10 * romanticMult).roundToInt()
+                msg = "${sim.name} iltifatına çok sevindi!"
+            }
+            SimInteraction.FLIRT -> {
+                rGain = (16 * romanticMult).roundToInt()
+                funGain = 16
+                msg = "${sim.name} ile romantik kıvılcımlar! ♥"
+            }
+            SimInteraction.KISS -> {
+                if (sim.romance < 30 && sim.role != SimRole.SPOUSE) {
+                    showToast("Önce flört ederek romantik bağı (%30+) güçlendir.", "#C86475")
+                    return
+                }
+                rGain = (22 * romanticMult).roundToInt()
+                funGain = 26
+                msg = "${sim.name} ile romantik öpücük! ♥♥"
+            }
+            SimInteraction.MARRY -> {
+                if (profile.spouseName.isNotBlank()) {
+                    showToast("Zaten ${profile.spouseName} ile evlisin!", "#A84A35")
+                    return
+                }
+                if (sim.romance < 55) {
+                    showToast("Evlenmek için romantik bağ en az %55 olmalı.", "#C86475")
+                    return
+                }
+                viewModelScope.launch {
+                    val spouseWealth = defaultSpouseWealthFor(sim.npcId, sim.name)
+                    val updatedSim = sim.copy(
+                        role = SimRole.SPOUSE,
+                        friendship = (sim.friendship + 15).coerceAtMost(100),
+                        romance = 100,
+                        routine = RoutineActivity.HOME_RELAX,
+                        posX = 1.5f,
+                        posZ = 2.0f
+                    )
+                    repository.upsertSimRelationship(updatedSim)
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "spouseName" to sim.name,
+                            "spouseUid" to sim.npcId,
+                            "weddingVenue" to "Marmara İskelesi",
+                            "spouseMoney" to spouseWealth,
+                            "socialNeed" to 100,
+                            "funNeed" to 100,
+                            "reputation" to (profile.reputation + 20)
+                        )
+                    )
+                    showToast("Tebrikler! ${sim.name} ($spouseWealth ₺ birikimli) evine taşındı! 💍", "#C86475")
+                }
+                return
+            }
+            SimInteraction.HAVE_CHILD -> {
+                if (profile.spouseName.isBlank()) {
+                    showToast("Çocuk sahibi olmak için önce bir Sim ile evlenmelisin.", "#A84A35")
+                    return
+                }
+                if (profile.childName.isNotBlank()) {
+                    showToast("${profile.childName} zaten evinde büyüyor!", "#2F6E7E")
+                    return
+                }
+                val childNames = listOf("Mina", "Atlas", "Can", "Maya")
+                val childName = childNames.random()
+                viewModelScope.launch {
+                    val childNpc = SimNpcState(
+                        id = "rel_${currentUserId}_child",
+                        userId = currentUserId,
+                        npcId = "npc_child_$currentUserId",
+                        name = childName,
+                        traitLabel = "Meraklı · Neşeli",
+                        role = SimRole.CHILD,
+                        friendship = 100,
+                        romance = 0,
+                        routine = RoutineActivity.PLAY,
+                        posX = -2.2f,
+                        posZ = 2.4f,
+                        facing = 0f,
+                        skinTone = profile.skinTone,
+                        hairStyle = "CURLY",
+                        hairColor = profile.hairColor,
+                        outfitStyle = "SPORT",
+                        outfitColor = "#E5B96B",
+                        bodyBuild = 0.88f,
+                        bodyHeight = 0.68f,
+                        isChild = true
+                    )
+                    repository.upsertSimRelationship(childNpc)
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "childName" to childName,
+                            "childAgeStage" to "Çocuk",
+                            "funNeed" to 100,
+                            "socialNeed" to 100
+                        )
+                    )
+                    showToast("Ailene hoş geldin $childName! 3D evinde yaşamaya başladı!", "#E5B96B")
+                }
+                return
+            }
+        }
+
+        val newFriend = (sim.friendship + fGain).coerceIn(0, 100)
+        val newRomance = (sim.romance + rGain).coerceIn(0, 100)
+        val newRole = when {
+            sim.role == SimRole.SPOUSE || sim.role == SimRole.CHILD -> sim.role
+            newRomance >= 50 -> SimRole.PARTNER
+            newFriend >= 35 -> SimRole.FRIEND
+            else -> SimRole.NEIGHBOR
+        }
+        val dx = _playerX.value - sim.posX
+        val dz = _playerZ.value - sim.posZ
+        val updatedSim = sim.copy(
+            friendship = newFriend,
+            romance = newRomance,
+            role = newRole,
+            facing = atan2(dx, dz)
+        )
+        _activeActionLabel.value = "${sim.name}: ${interaction.label}"
+        actionResetMs = System.currentTimeMillis() + 2000L
+
+        viewModelScope.launch {
+            repository.upsertSimRelationship(updatedSim)
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "socialNeed" to (profile.socialNeed + socialGain).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + funGain).coerceAtMost(100)
+                )
+            )
+            showToast(msg, if (rGain > 0) "#C86475" else "#2F6E7E")
+        }
+    }
+
+    // --- Inventory Actions ---
+
+    fun useInventoryItem(item: InventoryItem) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        when (item.category) {
+            InventoryCategory.MEAL -> {
+                viewModelScope.launch {
+                    repository.consumeInventoryItem(item)
+                    repository.updateProfileFields(currentUserId, mapOf("hunger" to (profile.hunger + 45).coerceAtMost(100), "energy" to (profile.energy + 12).coerceAtMost(100)))
+                    showToast("${item.title} yendi! +45 Açlık", "#4F6F61")
+                }
+            }
+            InventoryCategory.FURNITURE -> {
+                enterBuildMode()
+                _pendingInventoryPlace.value = item
+                showToast("Evin içinde boş bir kareye dokunarak ${item.title} yerleştir.", "#2F6E7E")
+            }
+            InventoryCategory.ART, InventoryCategory.GIFT -> {
+                viewModelScope.launch {
+                    repository.consumeInventoryItem(item)
+                    repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money + item.value)))
+                    showToast("${item.title} satıldı (+${item.value} ₺)!", "#C99A4E")
+                }
+            }
+        }
+    }
+
+    // --- HUD Drawer & Helpers ---
+
+    fun toggleDrawer(tab: HudDrawerTab) {
+        if (tab == HudDrawerTab.BUILD) {
+            if (_isBuildMode.value) exitBuildMode() else enterBuildMode()
+            return
+        }
+        if (_isBuildMode.value) exitBuildMode()
+        _activeDrawer.value = if (_activeDrawer.value == tab) HudDrawerTab.NONE else tab
+    }
+
+    fun closeDrawer() {
+        _activeDrawer.value = HudDrawerTab.NONE
+    }
+
+    fun goHome() {
+        _worldTapTarget.value = null
+        _isSeated.value = false
+        _isSleeping.value = false
+        _activePanel.value = ActivePanel.NONE
+        _playerX.value = FRONT_DOOR_X
+        _playerZ.value = 4.0f
+        walkTarget = null
+        pendingSubWaypoint = null
+        showToast("Evine döndün!", "#4F6F61")
+    }
+
+    fun dismissTapTarget() {
+        _worldTapTarget.value = null
+    }
+
+    // --- Character Creator ---
+
+    fun createProfile(profile: PlayerProfile) {
+        viewModelScope.launch {
+            _isCreatingCharacter.value = true
+            _creatorError.value = null
+            val res = repository.createProfile(profile)
+            _isCreatingCharacter.value = false
+            res.onFailure {
+                _creatorError.value = it.localizedMessage ?: "Profil oluşturulamadı."
+            }.onSuccess {
+                showToast("Yeni hayatına hoş geldin, ${profile.penName}!", "#4F6F61")
+                cloudRepository?.syncUserProfile(profile, _playerX.value, _playerZ.value, _playerFacing.value)
+                repository.observeSavedCharacters(currentUserId).first().forEach { ch ->
+                    cloudRepository?.syncSavedCharacter(ch)
+                }
+                syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+                syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
+                repository.createManuscript(
+                    Manuscript(
+                        userId = currentUserId,
+                        title = "Moda Günlükleri",
+                        genre = "Roman",
+                        synopsis = "Yeni taşındığım mahallede başlayan hikâyem.",
+                        chapterText = "Sabah güneşi pencereden içeri süzülürken kahvemi aldım ve ilk satırları yazdım.",
+                        wordCount = 13,
+                        quality = 54,
+                        stage = PublishingStage.DRAFT.name,
+                        authorName = profile.penName,
+                        coverHex = "#A84A35"
+                    )
+                )
+            }
+        }
+    }
+
+    fun saveEditedCharacter(edited: PlayerProfile) {
+        viewModelScope.launch {
+            _isCreatingCharacter.value = true
+            _creatorError.value = null
+            val res = repository.updateCharacterAppearance(currentUserId, edited)
+            _isCreatingCharacter.value = false
+            res.onFailure {
+                _creatorError.value = it.localizedMessage ?: "Karakter kaydedilemedi."
+                showToast(_creatorError.value ?: "Hata", "#B34B3D")
+            }.onSuccess { savedChar ->
+                _activePanel.value = ActivePanel.NONE
+                showToast("${savedChar.penName} görünümü kaydedildi!", "#4F6F61")
+                val latestProfile = repository.observeProfile(currentUserId).first() ?: edited
+                cloudRepository?.syncSavedCharacter(savedChar)
+                cloudRepository?.syncUserProfile(latestProfile, _playerX.value, _playerZ.value, _playerFacing.value)
+                syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+                syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
+            }
+        }
+    }
+
+    fun createNewCharacterSlot(newProfile: PlayerProfile) {
+        viewModelScope.launch {
+            _isCreatingCharacter.value = true
+            _creatorError.value = null
+            val res = repository.createNewCharacterSlot(currentUserId, newProfile)
+            _isCreatingCharacter.value = false
+            res.onFailure {
+                _creatorError.value = it.localizedMessage ?: "Yeni karakter oluşturulamadı."
+                showToast(_creatorError.value ?: "Hata", "#B34B3D")
+            }.onSuccess { newChar ->
+                _activePanel.value = ActivePanel.NONE
+                showToast("${newChar.penName} (${newChar.slotName}) oluşturuldu!", "#2F6E7E")
+                val latestProfile = repository.observeProfile(currentUserId).first() ?: newProfile
+                repository.observeSavedCharacters(currentUserId).first().forEach { ch ->
+                    cloudRepository?.syncSavedCharacter(ch)
+                }
+                cloudRepository?.syncUserProfile(latestProfile, _playerX.value, _playerZ.value, _playerFacing.value)
+                syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+                syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
+            }
+        }
+    }
+
+    fun switchCharacterSlot(characterId: String) {
+        viewModelScope.launch {
+            val res = repository.switchActiveCharacter(currentUserId, characterId)
+            res.onFailure {
+                showToast(it.localizedMessage ?: "Karaktere geçilemedi.", "#B34B3D")
+            }.onSuccess { switched ->
+                _activePanel.value = ActivePanel.NONE
+                showToast("${switched.penName} karakterine geçildi!", "#2F6E7E")
+                val latestProfile = repository.observeProfile(currentUserId).first()
+                repository.observeSavedCharacters(currentUserId).first().forEach { ch ->
+                    cloudRepository?.syncSavedCharacter(ch)
+                }
+                if (latestProfile != null) {
+                    cloudRepository?.syncUserProfile(latestProfile, _playerX.value, _playerZ.value, _playerFacing.value)
+                }
+                syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+                syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
+            }
+        }
+    }
+
+    fun deleteCharacterSlot(characterId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteSavedCharacter(currentUserId, characterId)
+            res.onFailure {
+                showToast(it.localizedMessage ?: "Karakter silinemedi.", "#B34B3D")
+            }.onSuccess {
+                showToast("Karakter yuvası silindi.", "#9E5146")
+                cloudRepository?.deleteSavedCharacter(characterId)
+                repository.observeSavedCharacters(currentUserId).first().forEach { ch ->
+                    cloudRepository?.syncSavedCharacter(ch)
+                }
+                val latestProfile = repository.observeProfile(currentUserId).first()
+                if (latestProfile != null) {
+                    cloudRepository?.syncUserProfile(latestProfile, _playerX.value, _playerZ.value, _playerFacing.value)
+                }
+                syncCloudPresenceIfNeeded(System.currentTimeMillis(), force = true)
+                syncLanPresenceIfNeeded(System.currentTimeMillis(), force = true)
+            }
+        }
+    }
+
+    // --- Publishing / Writing Desk / Social Sheet Actions ---
+
+    fun openWritingDesk(venue: VenueId = VenueId.STUDIO, specific: Manuscript? = null) {
+        val penName = (profileState.value as? ProfileUiState.Ready)?.profile?.penName ?: "Yazar"
+        val draft = specific
+            ?: manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
+            ?: Manuscript(
+                userId = currentUserId,
+                title = "Kadıköy Rüzgârı",
+                genre = "Edebi Roman",
+                synopsis = "Moda sahilinde başlayan, edebiyat ve hatıralarla örülü bir yaşam anlatısı.",
+                chapterText = "Moda İskelesi'nde akşam güneşi denize kavuşurken, sararmış defterimin kapağını açtım...",
+                authorName = penName,
+                quality = 46
+            )
+        val desk = homeFurniture.value.firstOrNull { it.kind == FurnitureKind.DESK }
+        if (desk != null) {
+            val (fx, fz) = homeGridToWorld(desk.gridX, desk.gridZ)
+            _playerX.value = fx
+            _playerZ.value = fz
+            _playerFacing.value = 0f
+        }
+        _activeDeskVenue.value = venue
+        _activeManuscript.value = draft
+        _isSeated.value = true
+        _activePanel.value = ActivePanel.WRITING_DESK
+    }
+
+    fun standUpFromDesk() {
+        _isSeated.value = false
+        _activePanel.value = ActivePanel.NONE
+    }
+
+    fun saveManuscriptText(title: String, chapterText: String, wordCount: Int, quality: Int) {
+        val current = _activeManuscript.value ?: return
+        val venue = _activeDeskVenue.value
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val mood = computeSimMood(profile, _activeActionLabel.value)
+        val (moodBonusPct, moodLabel) = computeWritingMoodBonus(mood, _simMinuteOfDay.value)
+        val boostedQuality = (quality * (1f + moodBonusPct / 100f)).toInt().coerceIn(10, 100)
+        viewModelScope.launch {
+            if (current.id.isBlank()) {
+                repository.createManuscript(
+                    current.copy(title = title, chapterText = chapterText, wordCount = wordCount, quality = boostedQuality, venueBonus = venue.qualityBonus, authorName = profile.penName)
+                ).onSuccess { newId ->
+                    val savedMs = current.copy(id = newId, title = title, chapterText = chapterText, wordCount = wordCount, quality = boostedQuality, venueBonus = venue.qualityBonus, authorName = profile.penName)
+                    _activeManuscript.value = savedMs
+                    cloudRepository?.syncManuscript(savedMs)
+                }
+            } else {
+                repository.updateManuscript(
+                    current.id,
+                    mapOf("title" to title, "chapterText" to chapterText, "wordCount" to wordCount, "quality" to boostedQuality, "venueBonus" to venue.qualityBonus)
+                ).onSuccess {
+                    val savedMs = current.copy(title = title, chapterText = chapterText, wordCount = wordCount, quality = boostedQuality, venueBonus = venue.qualityBonus)
+                    _activeManuscript.value = savedMs
+                    cloudRepository?.syncManuscript(savedMs)
+                }
+            }
+
+            // Real author career progress, inspiration, and mood-coupled reputation gain:
+            val careerShiftProg = (wordCount / 10).coerceIn(5, 35)
+            val repBoost = if (boostedQuality >= 75) 8 else if (boostedQuality >= 58) 5 else 2
+            val energyDelta = if (wordCount > 120) -4 else -2
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "workProgress" to (profile.workProgress + careerShiftProg).coerceAtMost(100),
+                    "reputation" to (profile.reputation + repBoost),
+                    "inspiration" to (profile.inspiration + 16).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 10).coerceAtMost(100),
+                    "energy" to (profile.energy + energyDelta).coerceIn(8, 100)
+                )
+            )
+            showToast("“$title” kaydedildi · Kalite $boostedQuality ($moodLabel)", "#4F6F61")
+        }
+    }
+
+    fun createNewDraft(title: String, genre: String, synopsis: String, coverHex: String) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            repository.createManuscript(
+                Manuscript(userId = currentUserId, title = title, genre = genre, synopsis = synopsis, authorName = profile.penName, coverHex = coverHex, quality = 38)
+            ).onSuccess { showToast("“$title” taslağı açıldı.", "#4F6F61") }
+        }
+    }
+
+    private fun stepPublishingPipeline() {
+        val currentList = manuscripts.value
+        if (currentList.isEmpty()) return
+        viewModelScope.launch {
+            for (ms in currentList) {
+                val stage = ms.stageEnum()
+                if (stage != PublishingStage.DRAFT && stage != PublishingStage.PUBLISHED) {
+                    if (!ms.revisionRequired && ms.stageProgress < 100) {
+                        val step = when (stage) {
+                            PublishingStage.PRINTING, PublishingStage.BOARD_REVIEW -> 14
+                            PublishingStage.CONTRACT, PublishingStage.PRINT_SPEC -> 22
+                            else -> 18
+                        }
+                        val nextProgress = (ms.stageProgress + step).coerceAtMost(100)
+                        repository.updateManuscript(ms.id, mapOf("stageProgress" to nextProgress))
+                    }
+                } else if (stage == PublishingStage.PUBLISHED) {
+                    val capacity = (ms.printRun.coerceAtLeast(250)) * ms.edition.coerceAtLeast(1)
+                    if (ms.copiesSold < capacity) {
+                        val batch = ((ms.quality / 14) + if (ms.signingEventDone) 9 else 4).coerceIn(2, 22)
+                        val newSold = (ms.copiesSold + batch).coerceAtMost(capacity)
+                        val actualDelta = newSold - ms.copiesSold
+                        if (actualDelta > 0) {
+                            val rate = if (ms.modeEnum() == PublisherMode.SELF) 0.70f else (ms.royaltyRate / 100f)
+                            val earned = (actualDelta * ms.unitPrice * rate).toInt().coerceAtLeast(15)
+                            repository.updateManuscript(
+                                ms.id,
+                                mapOf(
+                                    "copiesSold" to newSold,
+                                    "pendingRoyalty" to (ms.pendingRoyalty + earned)
+                                )
+                            )
+                            if (newSold >= capacity) {
+                                showToast("“${ms.title}” ${ms.edition}. baskıyı tüketti! Yeni baskı alabilirsin.", "#C99A4E")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun submitToPublisher(ms: Manuscript, house: PublisherHouse) {
+        viewModelScope.launch {
+            val needsRevision = ms.quality in (house.minQuality - 14) until house.minQuality
+            val note = if (needsRevision) {
+                "${house.editorName}: Ön okuma sonrası tempo ve diyaloglarda revizyon gerekebilir."
+            } else {
+                ""
+            }
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "publisherMode" to PublisherMode.TRADITIONAL.name,
+                    "publisherName" to house.name,
+                    "royaltyRate" to house.royaltyRate,
+                    "advanceAmount" to house.advanceBase,
+                    "contractYears" to 3,
+                    "printRun" to 1000,
+                    "revisionRequired" to false,
+                    "revisionNote" to note,
+                    "stage" to PublishingStage.BETA_READER.name,
+                    "stageProgress" to 20
+                )
+            ).onSuccess {
+                showToast("“${ms.title}” ${house.name} ön okuma sırasına alındı!", "#2F6E7E")
+            }
+        }
+    }
+
+    fun startSelfPublish(ms: Manuscript, paper: String, binding: String, printRun: Int, unitPrice: Int) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val printCost = (printRun * 14L).coerceAtLeast(1200L)
+        if (profile.money < printCost) {
+            showToast("Matbaa baskı maliyeti için $printCost ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            val isbnCode = "978-625-${kotlin.random.Random.nextInt(100, 999)}-${kotlin.random.Random.nextInt(10, 99)}"
+            val bandrol = "THG-${kotlin.random.Random.nextInt(10000, 99999)}"
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - printCost),
+                    "reputation" to (profile.reputation + 20),
+                    "workProgress" to (profile.workProgress + 25).coerceAtMost(100)
+                )
+            )
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "publisherMode" to PublisherMode.SELF.name,
+                    "publisherName" to "${profile.penName} Yayınları",
+                    "paperType" to paper,
+                    "bindingType" to binding,
+                    "printRun" to printRun,
+                    "unitPrice" to unitPrice,
+                    "stage" to PublishingStage.PRINTING.name,
+                    "stageProgress" to 35,
+                    "isbn" to isbnCode,
+                    "bandrolCode" to bandrol,
+                    "royaltyRate" to 75
+                )
+            )
+            showToast("Cağaloğlu Matbaası'nda $printRun adet baskı başladı! (-$printCost ₺)", "#C99A4E")
+        }
+    }
+
+    fun fastForwardManuscriptStage(ms: Manuscript) {
+        if (ms.revisionRequired) {
+            showToast("Önce editörün istediği revizyonu tamamlamalısın.", "#E59535")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateManuscript(ms.id, mapOf("stageProgress" to 100))
+            showToast("“${ms.title}” bu aşamayı tamamladı! Sonraki adıma geçebilirsin.", "#4F6F61")
+        }
+    }
+
+    fun completeManuscriptRevision(ms: Manuscript) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            val nextStage = if (ms.stageEnum() == PublishingStage.BOARD_REVIEW) {
+                PublishingStage.CONTRACT.name
+            } else {
+                ms.stage
+            }
+            val nextQuality = (ms.quality + 10).coerceAtMost(100)
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "revisionRequired" to false,
+                    "revisionNote" to "",
+                    "quality" to nextQuality,
+                    "stage" to nextStage,
+                    "stageProgress" to 100
+                )
+            )
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "energy" to (profile.energy - 8).coerceAtLeast(10),
+                    "inspiration" to (profile.inspiration + 10).coerceAtMost(100),
+                    "reputation" to (profile.reputation + 8)
+                )
+            )
+            showToast("Revizyon tamamlandı! Kalite +10 ($nextQuality) · Sözleşme hazır.", "#4F6F61")
+        }
+    }
+
+    fun hostBookSigningEvent(ms: Manuscript) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (ms.signingEventDone) return
+        viewModelScope.launch {
+            val capacity = (ms.printRun.coerceAtLeast(250)) * ms.edition.coerceAtLeast(1)
+            val bonusSales = (75 + ms.quality * 2).coerceAtLeast(60)
+            val newSold = (ms.copiesSold + bonusSales).coerceAtMost(capacity)
+            val rate = if (ms.modeEnum() == PublisherMode.SELF) 0.70f else (ms.royaltyRate / 100f)
+            val eventBonus = (bonusSales * ms.unitPrice * rate).toLong().coerceAtLeast(600L)
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "signingEventDone" to true,
+                    "copiesSold" to newSold,
+                    "totalRevenue" to (ms.totalRevenue + eventBonus.toInt())
+                )
+            )
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money + eventBonus),
+                    "reputation" to (profile.reputation + 18),
+                    "readers" to (profile.readers + 65),
+                    "socialNeed" to (profile.socialNeed + 22).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
+                )
+            )
+            showToast("Moda imza günü büyük ilgi gördü! +$bonusSales satış · +$eventBonus ₺", "#C99A4E")
+        }
+    }
+
+    fun collectRoyaltyPayout(ms: Manuscript) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.careerEnum() != SimCareer.WRITER) {
+            showToast("Yazarlık dışındaki meslekler (Yazılım Mühendisliği vb.) telif geliri kazanamaz. Yalnızca mesai maaşı alırsınız!", "#D64545")
+            return
+        }
+        val payout = ms.pendingRoyalty.toLong()
+        if (payout <= 0L) return
+        viewModelScope.launch {
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "pendingRoyalty" to 0,
+                    "totalRevenue" to (ms.totalRevenue + payout.toInt())
+                )
+            )
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("money" to (profile.money + payout))
+            )
+            showToast("6 aylık telif hakedişi hesabına yattı: +$payout ₺", "#4F6F61")
+        }
+    }
+
+    fun orderReprint(ms: Manuscript) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val nextEdition = ms.edition + 1
+        val isSelf = ms.modeEnum() == PublisherMode.SELF
+        val selfCost = if (isSelf) (ms.printRun.coerceAtLeast(250) * 8L) else 0L
+        if (isSelf && profile.money < selfCost) {
+            showToast("${nextEdition}. baskı matbaa maliyeti için $selfCost ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            val reprintBonus = if (isSelf) 0L else (ms.advanceAmount / 4L).coerceAtLeast(1500L)
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "edition" to nextEdition,
+                    "signingEventDone" to false,
+                    "stageProgress" to 100
+                )
+            )
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - selfCost + reprintBonus),
+                    "reputation" to (profile.reputation + 22),
+                    "readers" to (profile.readers + 50)
+                )
+            )
+            val msg = if (isSelf) {
+                "“${ms.title}” $nextEdition. baskıya girdi! (-$selfCost ₺)"
+            } else {
+                "“${ms.title}” $nextEdition. baskıya girdi! (+$reprintBonus ₺ yeni baskı primi)"
+            }
+            showToast(msg, "#C99A4E")
+        }
+    }
+
+    fun advanceManuscriptStage(ms: Manuscript) {
+        if (ms.revisionRequired) {
+            showToast("Önce editör revizyonunu tamamlamalısın.", "#E59535")
+            return
+        }
+        val currentStage = ms.stageEnum()
+        val next = currentStage.nextStage() ?: return
+        viewModelScope.launch {
+            val isNowPublished = next == PublishingStage.PUBLISHED
+            val now = System.currentTimeMillis()
+            val updates = mutableMapOf<String, Any>(
+                "stage" to next.name,
+                "stageProgress" to if (isNowPublished) 100 else 30,
+                "quality" to (ms.quality + 3).coerceAtMost(100),
+                "updatedAtMs" to now
+            )
+
+            // Realistic editorial gate: Board review can trigger a revision note for borderline manuscripts
+            if (currentStage == PublishingStage.BOARD_REVIEW && next == PublishingStage.CONTRACT && ms.publisherMode == PublisherMode.TRADITIONAL.name) {
+                val house = TURKISH_PUBLISHERS.firstOrNull { it.name.equals(ms.publisherName, ignoreCase = true) }
+                if (house != null && ms.quality < house.minQuality && ms.revisionNote.isNotBlank()) {
+                    updates["stage"] = PublishingStage.BOARD_REVIEW.name
+                    updates["stageProgress"] = 70
+                    updates["revisionRequired"] = true
+                    repository.updateManuscript(ms.id, updates)
+                    showToast("${house.name} revizyon talep etti! Notu inceleyip tamamla.", "#E59535")
+                    return@launch
+                }
+            }
+
+            if (next == PublishingStage.ISBN_BANDROL && ms.isbn.isBlank()) {
+                updates["isbn"] = "978-625-${kotlin.random.Random.nextInt(100, 999)}-${kotlin.random.Random.nextInt(10, 99)}"
+                updates["bandrolCode"] = "THG-${kotlin.random.Random.nextInt(10000, 99999)}"
+            }
+
+            if (isNowPublished) {
+                val isbnCode = ms.isbn.ifBlank { "978-625-${kotlin.random.Random.nextInt(100, 999)}-${kotlin.random.Random.nextInt(10, 99)}" }
+                val bandrolCode = ms.bandrolCode.ifBlank { "THG-${kotlin.random.Random.nextInt(10000, 99999)}" }
+                val capacity = ms.printRun.coerceAtLeast(250)
+                val initialSales = (ms.quality * 6 + kotlin.random.Random.nextInt(25, 70)).coerceIn(40, capacity)
+                val rate = if (ms.modeEnum() == PublisherMode.SELF) 0.70f else (ms.royaltyRate / 100f)
+                val bookRevenue = (initialSales * ms.unitPrice * rate).toLong()
+                updates["isbn"] = isbnCode
+                updates["bandrolCode"] = bandrolCode
+                updates["copiesSold"] = initialSales
+                updates["totalRevenue"] = bookRevenue.toInt()
+
+                val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+                if (profile != null) {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "money" to (profile.money + bookRevenue),
+                            "reputation" to (profile.reputation + 30),
+                            "workProgress" to (profile.workProgress + 40).coerceAtMost(100)
+                        )
+                    )
+                }
+                val publishedMs = ms.copy(isbn = isbnCode, stage = next.name, copiesSold = initialSales)
+                repository.publishToShowcase(publishedMs)
+                cloudRepository?.publishShowcaseBook(publishedMs)
+                cloudRepository?.syncManuscript(publishedMs)
+                showToast("“${ms.title}” kitapçılarda satışta! (+$bookRevenue ₺ ilk telif)", "#C99A4E")
+            } else {
+                showToast("“${ms.title}”: ${next.label} aşamasına ilerledi.", "#4F6F61")
+            }
+            repository.updateManuscript(ms.id, updates)
+        }
+    }
+
+    fun signAuthor(author: SignableAuthor) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val advance = (author.signingCost * 0.65f).toLong()
+        if (profile.money < advance) {
+            showToast("Yazar sözleşmesi için $advance ₺ avans bütçesi gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - advance),
+                    "reputation" to (profile.reputation + 25)
+                )
+            )
+            repository.createManuscript(
+                Manuscript(
+                    userId = currentUserId,
+                    title = author.bookTitle,
+                    authorName = author.name,
+                    genre = author.genre,
+                    synopsis = author.synopsis,
+                    quality = author.quality,
+                    stage = PublishingStage.PUBLISHED.name,
+                    stageProgress = 100,
+                    publisherMode = PublisherMode.SIGNED_AUTHOR.name,
+                    publisherName = "${profile.penName} Yayın Evi",
+                    copiesSold = 150,
+                    unitPrice = 215,
+                    royaltyRate = 14,
+                    coverHex = author.coverHex
+                )
+            )
+            showToast("${author.name} ile yayın sözleşmesi imzalandı!", "#4F6F61")
+        }
+    }
+
+    fun sendChat(text: String) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            val hasHumanPeers = cloudRepository != null || (lanManager?.connectedPeerCount?.value ?: 0) > 0
+            val cloud = cloudRepository
+            if (cloud != null) {
+                val res = cloud.sendChatMessage(profile.penName, text, "CHAT")
+                if (res.isFailure) {
+                    val saved = repository.sendChatMessage(currentUserId, profile.penName, text, "CHAT", triggerNpcReply = !hasHumanPeers)
+                    saved.onSuccess { msg -> lanManager?.broadcastChat(msg) }
+                }
+            } else {
+                val saved = repository.sendChatMessage(currentUserId, profile.penName, text, "CHAT", triggerNpcReply = !hasHumanPeers)
+                saved.onSuccess { msg -> lanManager?.broadcastChat(msg) }
+            }
+        }
+    }
+
+    fun connectManualLanPeer(rawAddress: String, onResult: (Result<String>) -> Unit) {
+        val lan = lanManager ?: run {
+            onResult(Result.failure(IllegalStateException("Yerel ağ yöneticisi aktif değil.")))
+            return
+        }
+        viewModelScope.launch {
+            val res = lan.connectManualPeer(rawAddress)
+            if (res.isSuccess) {
+                lastLanPresenceSyncMs = 0L
+                syncLanPresenceIfNeeded(System.currentTimeMillis())
+            }
+            onResult(res)
+        }
+    }
+
+    fun prepareForSignOut() {
+        isSigningOut = true
+        cloudSyncJob?.cancel()
+        cloudSyncJob = null
+        lanManager?.stop()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        lanManager?.stop()
+    }
+
+    private fun isVehicleBlockedByStructure(nx: Float, nz: Float, v: VehicleState): Boolean {
+        if (v.kind == VehicleKind.FERRY) return false
+        val halfX = if (v.axisZ) 0.85f else if (v.kind == VehicleKind.TRAM) 2.65f else 1.45f
+        val halfZ = if (v.axisZ) 1.45f else 0.85f
+        // Protect home lot & yard + Villa/Yali east swimming pool (X ∈ [-8.85, 9.55], Z ∈ [-7.2, 7.2])
+        if (nx + halfX > -8.85f && nx - halfX < 9.55f && nz + halfZ > -7.2f && nz - halfZ < 7.2f) {
+            return true
+        }
+        // Protect every city venue building footprint
+        for (venue in DistrictVenue.entries) {
+            val vw = venue.width * 0.5f + 0.15f
+            val vd = venue.depth * 0.5f + 0.15f
+            if (nx + halfX > venue.x - vw && nx - halfX < venue.x + vw &&
+                nz + halfZ > venue.z - vd && nz - halfZ < venue.z + vd
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun nearestDistrictVenueName(): String {
+        val px = _playerX.value
+        val pz = _playerZ.value
+        val nearest = DistrictVenue.entries.minByOrNull { hypot(it.x - px, it.z - pz) }
+        return if (nearest != null && hypot(nearest.x - px, nearest.z - pz) <= 18f) {
+            nearest.title
+        } else "Kadıköy · Moda"
+    }
+
+    private fun syncCloudPresenceIfNeeded(nowMs: Long, force: Boolean = false) {
+        val cloud = cloudRepository ?: return
+        if (isSigningOut) return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val px = _playerX.value
+        val pz = _playerZ.value
+        val moved = lastCloudPosX.isNaN() || hypot(px - lastCloudPosX, pz - lastCloudPosZ) >= 0.9f
+        val elapsed = nowMs - lastCloudPresenceSyncMs
+        if (force || (elapsed >= 4500L && (moved || elapsed >= 18_000L))) {
+            lastCloudPresenceSyncMs = nowMs
+            lastCloudPosX = px
+            lastCloudPosZ = pz
+            val facing = _playerFacing.value
+            val venue = nearestDistrictVenueName()
+            val typing = _activePanel.value == ActivePanel.WRITING_DESK
+            cloudSyncJob?.cancel()
+            cloudSyncJob = viewModelScope.launch {
+                cloud.upsertPresence(
+                    PlayerPresence(
+                        id = currentUserId,
+                        userId = currentUserId,
+                        penName = profile.penName,
+                        onlineActive = true,
+                        posX = px.toDouble(),
+                        posZ = pz.toDouble(),
+                        facing = facing.toDouble(),
+                        venueName = venue,
+                        seatedTyping = typing,
+                        skinTone = profile.skinTone,
+                        hairStyle = profile.hairStyle,
+                        hairColor = profile.hairColor,
+                        outfitStyle = profile.outfitStyle,
+                        outfitColor = profile.outfitColor,
+                        glassesOn = profile.glassesOn,
+                        spouseName = profile.spouseName,
+                        platform = CloudMultiplayerRepository.PLATFORM_ANDROID,
+                        genderFrame = profile.bodyFrame,
+                        facialHair = profile.facialHair,
+                        appearanceJson = profile.appearanceJson.take(2500)
+                    )
+                )
+                if (force || nowMs - lastCloudProfileSyncMs >= 45_000L) {
+                    lastCloudProfileSyncMs = nowMs
+                    cloud.syncUserProfile(profile, px, pz, facing)
+                }
+            }
+        }
+    }
+
+    private fun syncLanPresenceIfNeeded(nowMs: Long, force: Boolean = false) {
+        val lan = lanManager ?: return
+        if (isSigningOut) return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val px = _playerX.value
+        val pz = _playerZ.value
+        val moved = lastLanPosX.isNaN() || hypot(px - lastLanPosX, pz - lastLanPosZ) >= 0.45f
+        val elapsed = nowMs - lastLanPresenceSyncMs
+        if (force || (elapsed >= 1200L && (moved || elapsed >= 3500L))) {
+            lastLanPresenceSyncMs = nowMs
+            lastLanPosX = px
+            lastLanPosZ = pz
+            lan.broadcastPresence(
+                PlayerPresence(
+                    id = currentUserId,
+                    userId = currentUserId,
+                    penName = profile.penName,
+                    onlineActive = true,
+                    posX = px.toDouble(),
+                    posZ = pz.toDouble(),
+                    facing = _playerFacing.value.toDouble(),
+                    venueName = nearestDistrictVenueName(),
+                    seatedTyping = _activePanel.value == ActivePanel.WRITING_DESK,
+                    skinTone = profile.skinTone,
+                    hairStyle = profile.hairStyle,
+                    hairColor = profile.hairColor,
+                    outfitStyle = profile.outfitStyle,
+                    outfitColor = profile.outfitColor,
+                    glassesOn = profile.glassesOn,
+                    spouseName = profile.spouseName,
+                    platform = LanMultiplayerManager.PLATFORM_WIFI,
+                    genderFrame = profile.bodyFrame,
+                    facialHair = profile.facialHair,
+                    appearanceJson = profile.appearanceJson.take(2500),
+                    updatedAtMs = nowMs
+                )
+            )
+        }
+    }
+
+    fun buyRing(ring: RingOption) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.money < ring.price) return
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - ring.price), "ownedRing" to ring.name))
+            showToast("${ring.name} satın alındı!", "#C99A4E")
+            _activePanel.value = ActivePanel.NONE
+        }
+    }
+
+    fun sendFriendRequest(target: PlayerPresence) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            val res = repository.createSocialEvent(
+                fromUid = currentUserId,
+                fromName = profile.penName,
+                toUid = target.userId,
+                toName = target.penName,
+                eventType = "FRIEND_REQUEST",
+                note = "Kadıköy–Moda'da kalem arkadaşı olmak ister misin?"
+            )
+            res.onSuccess { ev ->
+                lanManager?.broadcastSocialEvent(ev)
+                cloudRepository?.sendSocialEvent(ev)
+                showToast("${target.penName} yazarına arkadaşlık isteği gönderildi!", "#2F6E7E")
+            }
+        }
+    }
+
+    fun buyCoffeeFor(target: PlayerPresence) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.money < 90L) {
+            showToast("Kahve ikramı için 90₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - 90L),
+                    "socialNeed" to (profile.socialNeed + 14).coerceAtMost(100)
+                )
+            )
+            val res = repository.createSocialEvent(
+                fromUid = currentUserId,
+                fromName = profile.penName,
+                toUid = target.userId,
+                toName = target.penName,
+                eventType = "COFFEE_GIFT",
+                note = "Moda Kafe'den sıcak bir Türk kahvesi ısmarladı ☕"
+            )
+            res.onSuccess { ev ->
+                lanManager?.broadcastSocialEvent(ev)
+                cloudRepository?.sendSocialEvent(ev)
+            }
+            val chatNote = "${profile.penName}, ${target.penName} için Moda Kafe'den kahve ısmarladı ☕"
+            val chatRes = repository.sendChatMessage(currentUserId, profile.penName, chatNote, kind = "EVENT", triggerNpcReply = false)
+            chatRes.onSuccess { msg -> lanManager?.broadcastChat(msg) }
+            cloudRepository?.sendChatMessage(profile.penName, chatNote, kind = "EVENT")
+            showToast("${target.penName} için kahve ısmarlandı ☕", "#4F6F61")
+        }
+    }
+
+    fun sendMarriageProposal(target: PlayerPresence, ringName: String, venueName: String, note: String) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            val res = repository.createSocialEvent(
+                fromUid = currentUserId,
+                fromName = profile.penName,
+                toUid = target.userId,
+                toName = target.penName,
+                eventType = "MARRIAGE_PROPOSAL",
+                ringName = ringName,
+                venueName = venueName,
+                note = note.trim()
+            )
+            res.onSuccess { ev ->
+                lanManager?.broadcastSocialEvent(ev)
+                cloudRepository?.sendSocialEvent(ev)
+                val chatNote = "${profile.penName}, ${target.penName} yazarına $venueName mekanında evlilik teklif etti ♥"
+                val chatRes = repository.sendChatMessage(currentUserId, profile.penName, chatNote, kind = "EVENT", triggerNpcReply = false)
+                chatRes.onSuccess { msg -> lanManager?.broadcastChat(msg) }
+                cloudRepository?.sendChatMessage(profile.penName, chatNote, kind = "EVENT")
+                showToast("${target.penName} için evlilik teklifi gönderildi ♥", "#C86475")
+            }
+        }
+    }
+
+    fun respondToSocialEvent(ev: SocialEvent, accept: Boolean) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            val res = repository.respondToSocialEvent(ev, accept)
+            res.onSuccess { updated ->
+                lanManager?.broadcastSocialEvent(updated)
+                cloudRepository?.respondToSocialEvent(ev.id, accept)
+                if (accept && ev.eventType == "MARRIAGE_PROPOSAL" && profile.spouseName.isBlank()) {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "spouseName" to ev.fromName,
+                            "spouseUid" to ev.fromUid,
+                            "weddingVenue" to ev.venueName,
+                            "reputation" to (profile.reputation + 15)
+                        )
+                    )
+                    showToast("${ev.fromName} ile evlendin! ♥", "#C86475")
+                } else if (accept) {
+                    showToast("${ev.fromName} ile bağ kuruldu ✓", "#4F6F61")
+                } else {
+                    showToast("İstek reddedildi.", "#1B2A38")
+                }
+            }
+        }
+    }
+
+    fun openPanel(panel: ActivePanel) {
+        _activePanel.value = panel
+    }
+
+    fun closePanel() {
+        if (_activePanel.value == ActivePanel.WRITING_DESK) standUpFromDesk()
+        else _activePanel.value = ActivePanel.NONE
+    }
+
+    fun dismissOfflineSummary() {
+        _offlineSummary.value = null
+    }
+
+    fun backgroundQualityBonus(bgName: String): Int =
+        LiteraryBackground.entries.firstOrNull { it.name == bgName }?.qualityBonus ?: 6
+
+    // --- Rideable Ferry & Drivable Car / Taxi Engine ---
+
+    fun setDriveControls(throttle: Float, steer: Float) {
+        driveThrottleInput = throttle.coerceIn(-1f, 1f)
+        driveSteerInput = steer.coerceIn(-1f, 1f)
+    }
+
+    fun boardVehicleById(vehicleId: Int) {
+        val v = vehicles.firstOrNull { it.id == vehicleId } ?: return
+        if (v.kind == VehicleKind.FERRY) {
+            boardFerry(FerryRoute.KARAKOY)
+        } else {
+            boardCarOrTaxi(v)
+        }
+    }
+
+    fun summonAndBoardTaxi() {
+        val taxi = vehicles.firstOrNull { it.kind == VehicleKind.TAXI } ?: return
+        // Bring taxi gently onto the closest open Sahil Caddesi roadside spot outside home lot
+        taxi.x = _playerX.value.coerceIn(-42f, 42f)
+        taxi.z = if (_playerZ.value < -6f) -10.8f else 9.6f
+        taxi.headingRad = (kotlin.math.PI * 0.5).toFloat()
+        taxi.currentSpeed = 0f
+        boardCarOrTaxi(taxi)
+    }
+
+    fun boardCarOrTaxi(v: VehicleState) {
+        if (v.kind != VehicleKind.CAR && v.kind != VehicleKind.TAXI) return
+        _worldTapTarget.value = null
+        _activeDrawer.value = HudDrawerTab.NONE
+        _activePanel.value = ActivePanel.NONE
+        walkTarget = null
+        pendingSubWaypoint = null
+        pendingFurnitureUse = null
+        pendingSimInteract = null
+        pendingVenueInteract = null
+        _isSeated.value = true
+        _isSleeping.value = false
+        v.isPlayerControlled = true
+        v.currentSpeed = 0f
+        v.headlightsOn = _timeMood.value == TimeMood.NIGHT || _timeMood.value == TimeMood.GOLDEN
+        taxiDistanceAccum = 0f
+        _playerX.value = v.x
+        _playerZ.value = v.z
+        _playerFacing.value = v.headingRad
+        _cameraYaw.value = v.headingRad + kotlin.math.PI.toFloat()
+        _activeVehicleSession.value = ActiveVehicleSession(
+            vehicleId = v.id,
+            kind = v.kind,
+            speedDisplay = 0,
+            headlightsOn = v.headlightsOn,
+            laneAssist = true,
+            statusText = if (v.kind == VehicleKind.TAXI) "Taksi sürüşe hazır" else "Otomobil sürüşe hazır"
+        )
+        _activeActionLabel.value = if (v.kind == VehicleKind.TAXI) "Sarı Taksi Sürüyor" else "Otomobil Sürüyor"
+        VehicleAudioPlayer.playBoardChime()
+        showToast(
+            if (v.kind == VehicleKind.TAXI) "Taksiye bindin! Gaz/fren ve direksiyonla sür ya da hedef seç."
+            else "Arabaya bindin! Gaz/fren ve direksiyonla sür.",
+            "#C99A4E"
+        )
+    }
+
+    fun toggleHeadlights() {
+        val session = _activeVehicleSession.value ?: return
+        val v = vehicles.firstOrNull { it.id == session.vehicleId } ?: return
+        val next = !session.headlightsOn
+        v.headlightsOn = next
+        _activeVehicleSession.value = session.copy(headlightsOn = next)
+        showToast(if (next) "Farlar açıldı" else "Farlar kapatıldı", "#C99A4E")
+    }
+
+    fun toggleLaneAssist() {
+        val session = _activeVehicleSession.value ?: return
+        val next = !session.laneAssist
+        _activeVehicleSession.value = session.copy(laneAssist = next)
+        showToast(if (next) "Şerit takip yardımı açık" else "Serbest direksiyon modu", "#2F6E7E")
+    }
+
+    fun honkOrWhistle() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind == VehicleKind.FERRY) {
+            VehicleAudioPlayer.playFerryHorn()
+            showToast("Vapur düdüğü Marmara'da yankılandı!", "#2F6E7E")
+        } else {
+            VehicleAudioPlayer.playCarHorn()
+            showToast("Düt düt!", "#C99A4E")
+        }
+    }
+
+    fun autoDriveToVenue(venue: DistrictVenue) {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind == VehicleKind.FERRY) return
+        _activeVehicleSession.value = session.copy(
+            autoDriveTarget = venue,
+            statusText = "${venue.title} hedefine gidiliyor..."
+        )
+        showToast("${venue.title} önüne otomatik sürüş başladı.", "#2F6E7E")
+    }
+
+    fun boardFerry(route: FerryRoute = FerryRoute.KARAKOY) {
+        val ferry = vehicles.firstOrNull { it.kind == VehicleKind.FERRY } ?: return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+        if (profile != null && profile.money < route.fare) {
+            showToast("${route.label} vapur bileti için ${route.fare} ₺ gerekli.", "#A84A35")
+            return
+        }
+        if (profile != null) {
+            viewModelScope.launch {
+                repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - route.fare)))
+            }
+        }
+        _worldTapTarget.value = null
+        _activeDrawer.value = HudDrawerTab.NONE
+        _activePanel.value = ActivePanel.NONE
+        walkTarget = null
+        pendingSubWaypoint = null
+        pendingVenueInteract = null
+        _isSeated.value = false
+        _isSleeping.value = false
+        ferry.isPlayerControlled = true
+        ferry.x = 0.0f
+        ferry.z = 30.8f
+        ferry.headingRad = (kotlin.math.PI * 0.5).toFloat()
+        ferry.currentSpeed = 0f
+        ferry.rampOpen = 1f
+        ferryPhaseElapsed = 0f
+        ferrySeagullCooldown = 2.4f
+        _playerX.value = ferry.x
+        _playerZ.value = ferry.z
+        _playerFacing.value = 0f
+        _cameraYaw.value = 0.65f
+        _activeVehicleSession.value = ActiveVehicleSession(
+            vehicleId = ferry.id,
+            kind = VehicleKind.FERRY,
+            speedDisplay = 0,
+            ferryPhase = FerryPhase.BOARDING,
+            ferryRoute = route,
+            ferryProgress = 0f,
+            teaSimitEnjoyed = false,
+            statusText = "Biniş rampası açık · ${route.destinationPier}"
+        )
+        _activeActionLabel.value = "${route.label} Vapuru"
+        VehicleAudioPlayer.playFerryHorn()
+        showToast("${route.label} vapuruna bindin! Bilet: ${route.fare} ₺", "#2F6E7E")
+    }
+
+    fun selectFerryRoute(route: FerryRoute) {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.FERRY) return
+        if (session.ferryPhase != FerryPhase.BOARDING && session.ferryPhase != FerryPhase.DOCKED_REMOTE) return
+        ferryPhaseElapsed = 0f
+        val nextPhase = if (session.ferryPhase == FerryPhase.DOCKED_REMOTE) FerryPhase.RETURN_SAILING else FerryPhase.DEPARTING
+        _activeVehicleSession.value = session.copy(
+            ferryRoute = route,
+            ferryPhase = nextPhase,
+            statusText = if (nextPhase == FerryPhase.RETURN_SAILING) "Moda İskelesi'ne dönüş başladı" else "${route.destinationPier} için hareket ediliyor"
+        )
+        VehicleAudioPlayer.playFerryHorn()
+    }
+
+    fun startFerryVoyageNow() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.FERRY) return
+        val nextPhase = when (session.ferryPhase) {
+            FerryPhase.BOARDING -> FerryPhase.DEPARTING
+            FerryPhase.DOCKED_REMOTE -> FerryPhase.RETURN_SAILING
+            else -> return
+        }
+        ferryPhaseElapsed = 0f
+        _activeVehicleSession.value = session.copy(
+            ferryPhase = nextPhase,
+            statusText = if (nextPhase == FerryPhase.RETURN_SAILING) "Kadıköy–Moda'ya dönüş başladı" else "İskeleden ayrılıyor..."
+        )
+        VehicleAudioPlayer.playFerryHorn()
+    }
+
+    fun enjoyFerryTeaAndSimit() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.FERRY || session.teaSimitEnjoyed) return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cost = if (profile.money >= 25L) 25L else 0L
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - cost),
+                    "inspiration" to (profile.inspiration + 24).coerceAtMost(100),
+                    "hunger" to (profile.hunger + 18).coerceAtMost(100),
+                    "energy" to (profile.energy + 14).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 18).coerceAtMost(100)
+                )
+            )
+        }
+        _activeVehicleSession.value = session.copy(teaSimitEnjoyed = true)
+        VehicleAudioPlayer.playSeagullCry()
+        showToast("Güvertede çay & simit! +24 İlham, +18 Açlık", "#C99A4E")
+    }
+
+    fun exitVehicle() {
+        val session = _activeVehicleSession.value ?: return
+        val v = vehicles.firstOrNull { it.id == session.vehicleId }
+        driveThrottleInput = 0f
+        driveSteerInput = 0f
+        if (v != null) {
+            v.isPlayerControlled = false
+            v.braking = false
+            v.steerAngleDeg = 0f
+            if (v.kind == VehicleKind.FERRY) {
+                // Always return player safely onto Moda Pier planks
+                v.x = 0.0f
+                v.z = 30.8f
+                v.headingRad = (kotlin.math.PI * 0.5).toFloat()
+                v.currentSpeed = 0f
+                v.rampOpen = 0f
+                _playerX.value = 0.0f
+                _playerZ.value = 24.4f
+                _playerFacing.value = kotlin.math.PI.toFloat()
+                showToast("Marmara İskelesi'nde indin. Keyifli yolculuktu!", "#2F6E7E")
+            } else {
+                v.currentSpeed = 0f
+                // Charge modest taxi fare if player rode a taxi
+                if (v.kind == VehicleKind.TAXI && session.taxiMeterFare > 0L) {
+                    val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+                    if (profile != null) {
+                        val fare = session.taxiMeterFare.coerceAtMost(profile.money)
+                        viewModelScope.launch {
+                            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - fare)))
+                        }
+                        showToast("Araç park edildi · Taksi ücreti: ${fare} ₺", "#C99A4E")
+                    }
+                } else {
+                    showToast("Araç güvenle park edildi.", "#4F6F61")
+                }
+                // Step cleanly onto sidewalk/side clear of road
+                val exitZ = if (v.z > 8.5f && v.z < 13f) 7.9f else (v.z - 1.5f).coerceIn(-34f, 20.5f)
+                _playerX.value = v.x.coerceIn(-52f, 52f)
+                _playerZ.value = exitZ
+            }
+        }
+        _isSeated.value = false
+        _activeVehicleSession.value = null
+        _activeActionLabel.value = null
+        VehicleAudioPlayer.playBoardChime()
+    }
+
+    private fun updateVehicleProximityPrompt() {
+        val px = _playerX.value
+        val pz = _playerZ.value
+        // Check Pier for ferry boarding first
+        val pierDist = hypot(DistrictVenue.PIER.x - px, (DistrictVenue.PIER.z - 0.5f) - pz)
+        if (pierDist <= 5.2f) {
+            val ferry = vehicles.firstOrNull { it.kind == VehicleKind.FERRY }
+            if (ferry != null) {
+                _vehiclePrompt.value = VehiclePrompt(
+                    vehicleId = ferry.id,
+                    kind = VehicleKind.FERRY,
+                    label = "Vapura Bin",
+                    subLabel = "Karaköy / Beşiktaş · 35 ₺"
+                )
+                return
+            }
+        }
+        // Check nearest car or taxi within walking reach
+        val nearCar = vehicles
+            .filter { it.kind == VehicleKind.CAR || it.kind == VehicleKind.TAXI }
+            .minByOrNull { hypot(it.x - px, it.z - pz) }
+        if (nearCar != null && hypot(nearCar.x - px, nearCar.z - pz) <= 4.4f) {
+            _vehiclePrompt.value = VehiclePrompt(
+                vehicleId = nearCar.id,
+                kind = nearCar.kind,
+                label = if (nearCar.kind == VehicleKind.TAXI) "Taksiye Bin" else "Arabayı Sür",
+                subLabel = "Direksiyon & otomatik park"
+            )
+            return
+        }
+        _vehiclePrompt.value = null
+    }
+
+    private fun stepPlayerVehicle(session: ActiveVehicleSession, rawDt: Float, nowMs: Long) {
+        val v = vehicles.firstOrNull { it.id == session.vehicleId } ?: run {
+            _activeVehicleSession.value = null
+            return
+        }
+        if (v.kind == VehicleKind.FERRY) {
+            stepFerrySession(v, session, rawDt)
+        } else {
+            stepCarDrivingSession(v, session, rawDt, nowMs)
+        }
+    }
+
+    private fun stepCarDrivingSession(
+        v: VehicleState,
+        session: ActiveVehicleSession,
+        rawDt: Float,
+        nowMs: Long
+    ) {
+        var throttle = driveThrottleInput
+        var steer = driveSteerInput
+        var autoTarget = session.autoDriveTarget
+        var status = session.statusText
+
+        // Auto-drive toward chosen venue roadside drop-off and auto-park
+        if (autoTarget != null) {
+            if (kotlin.math.abs(driveThrottleInput) > 0.25f || kotlin.math.abs(driveSteerInput) > 0.25f) {
+                autoTarget = null
+                status = "Manuel sürüş"
+            } else {
+                val parkX = autoTarget.x
+                val parkZ = when {
+                    autoTarget == DistrictVenue.PIER -> 10.2f
+                    autoTarget.z >= 13f -> 9.6f
+                    autoTarget.z <= -13f -> -10.8f
+                    else -> -10.8f
+                }
+                val dx = parkX - v.x
+                val dz = parkZ - v.z
+                val dist = hypot(dx, dz)
+                if (dist < 1.8f) {
+                    v.currentSpeed = 0f
+                    v.braking = true
+                    _activeVehicleSession.value = session.copy(
+                        autoDriveTarget = null,
+                        speedDisplay = 0,
+                        statusText = "${autoTarget.title} önünde park edildi"
+                    )
+                    showToast("${autoTarget.title} önüne otomatik park edildi!", "#4F6F61")
+                    exitVehicle()
+                    return
+                }
+                val desiredAngle = atan2(dx, dz)
+                val angleDiff = normalizeAngleRad(desiredAngle - v.headingRad)
+                steer = (angleDiff * 1.9f).coerceIn(-1f, 1f)
+                throttle = if (dist < 6f) 0.42f else 0.85f
+                status = "${autoTarget.title} • ${dist.toInt()} m"
+            }
+        }
+
+        // Smooth acceleration, engine drag & braking physics
+        val maxFwd = 13.5f
+        val maxRev = -4.8f
+        val accelRate = 8.2f
+        val brakeRate = 15.0f
+        var speed = v.currentSpeed
+        v.braking = false
+
+        when {
+            throttle > 0.05f -> {
+                if (speed < 0f) {
+                    speed = (speed + brakeRate * rawDt).coerceAtMost(0f)
+                    v.braking = true
+                } else {
+                    speed = (speed + accelRate * throttle * rawDt).coerceAtMost(maxFwd)
+                }
+            }
+            throttle < -0.05f -> {
+                if (speed > 0.35f) {
+                    speed = (speed - brakeRate * rawDt).coerceAtLeast(0f)
+                    v.braking = true
+                } else {
+                    speed = (speed + accelRate * throttle * 0.7f * rawDt).coerceAtLeast(maxRev)
+                    v.braking = true
+                }
+            }
+            else -> {
+                val drag = 4.6f * rawDt
+                speed = when {
+                    speed > drag -> speed - drag
+                    speed < -drag -> speed + drag
+                    else -> 0f
+                }
+            }
+        }
+
+        // Velocity-scaled steering + optional gentle lane assist
+        val speedFactor = (kotlin.math.abs(speed) / 4.2f).coerceIn(0f, 1f)
+        val turnDir = if (speed >= -0.1f) 1f else -1f
+        val turnRate = 2.05f
+        if (kotlin.math.abs(steer) > 0.05f && kotlin.math.abs(speed) > 0.15f) {
+            v.headingRad = normalizeAngleRad(v.headingRad - steer * turnRate * speedFactor * turnDir * rawDt)
+        } else if (session.laneAssist && kotlin.math.abs(speed) > 1.2f && autoTarget == null) {
+            // Softly straighten toward nearest cardinal road direction
+            val step = (kotlin.math.PI * 0.5).toFloat()
+            val nearest = kotlin.math.round(v.headingRad / step) * step
+            val diff = normalizeAngleRad(nearest - v.headingRad)
+            if (kotlin.math.abs(diff) < 0.42f) {
+                v.headingRad = normalizeAngleRad(v.headingRad + diff * rawDt * 2.2f)
+            }
+        }
+        v.steerAngleDeg = -steer * 28f
+        v.pitchDeg = when {
+            v.braking && speed > 0.4f -> -1.8f
+            throttle > 0.4f -> 1.2f
+            else -> 0f
+        }
+        v.rollDeg = steer * speedFactor * 2.4f
+
+        // Pedestrian / Street Cat proximity safety guard
+        var pedWarn = false
+        val fwdX = kotlin.math.sin(v.headingRad)
+        val fwdZ = kotlin.math.cos(v.headingRad)
+        for (npc in _liveNpcs.value) {
+            val dx = npc.posX - v.x
+            val dz = npc.posZ - v.z
+            val proj = dx * fwdX + dz * fwdZ
+            val lat = kotlin.math.abs(dx * fwdZ - dz * fwdX)
+            if (proj in 0.4f..4.0f && lat < 1.35f) {
+                pedWarn = true
+                break
+            }
+        }
+        if (!pedWarn) {
+            for (cat in _liveCats.value) {
+                val dx = cat.posX - v.x
+                val dz = cat.posZ - v.z
+                val proj = dx * fwdX + dz * fwdZ
+                val lat = kotlin.math.abs(dx * fwdZ - dz * fwdX)
+                if (proj in 0.4f..3.6f && lat < 1.1f) {
+                    pedWarn = true
+                    break
+                }
+            }
+        }
+        if (pedWarn && speed > 2.2f) {
+            speed = (speed - brakeRate * 0.85f * rawDt).coerceAtLeast(0f)
+            v.braking = true
+            if (nowMs - lastAutoHornMs > 3200L) {
+                lastAutoHornMs = nowMs
+                VehicleAudioPlayer.playCarHorn()
+            }
+        }
+
+        // Propose next position with strict house, venue & shoreline collision guard
+        val nextX = (v.x + fwdX * speed * rawDt).coerceIn(-56f, 56f)
+        val nextZ = (v.z + fwdZ * speed * rawDt).coerceIn(-34f, 19.6f)
+        val blocked = isVehicleBlockedByStructure(nextX, nextZ, v) || nextZ >= 19.5f
+        if (!blocked) {
+            val stepDist = hypot(nextX - v.x, nextZ - v.z)
+            if (v.kind == VehicleKind.TAXI) taxiDistanceAccum += stepDist
+            v.x = nextX
+            v.z = nextZ
+            v.currentSpeed = speed
+        } else {
+            v.currentSpeed = 0f
+            v.braking = true
+        }
+
+        // Keep player seated inside vehicle & smoothly follow with camera
+        _playerX.value = v.x
+        _playerZ.value = v.z
+        _playerFacing.value = v.headingRad
+        if (kotlin.math.abs(speed) > 0.35f) {
+            val desiredCamYaw = v.headingRad + kotlin.math.PI.toFloat()
+            val camDiff = normalizeAngleRad(desiredCamYaw - _cameraYaw.value)
+            _cameraYaw.value += camDiff * (rawDt * 3.0f).coerceAtMost(0.45f)
+        }
+
+        val kmh = (kotlin.math.abs(v.currentSpeed) * 5.2f).toInt()
+        val fare = if (v.kind == VehicleKind.TAXI) (15L + (taxiDistanceAccum * 1.4f).toLong()) else 0L
+        _activeVehicleSession.value = session.copy(
+            speedDisplay = kmh,
+            autoDriveTarget = autoTarget,
+            nearCollisionWarning = blocked,
+            pedestrianWarning = pedWarn,
+            statusText = when {
+                pedWarn -> "Yaya / kedi için yavaşlandı"
+                blocked -> "Bina / ev koruma sınırı"
+                else -> status
+            },
+            taxiMeterFare = fare
+        )
+    }
+
+    private fun stepFerrySession(v: VehicleState, session: ActiveVehicleSession, rawDt: Float) {
+        val route = session.ferryRoute ?: FerryRoute.KARAKOY
+        val phase = session.ferryPhase ?: FerryPhase.BOARDING
+        ferryPhaseElapsed += rawDt
+
+        // Periodic gentle seagull ambience over Marmara Sea
+        ferrySeagullCooldown -= rawDt
+        if (ferrySeagullCooldown <= 0f) {
+            ferrySeagullCooldown = 7.5f
+            if (phase == FerryPhase.SAILING || phase == FerryPhase.RETURN_SAILING) {
+                VehicleAudioPlayer.playSeagullCry()
+            }
+        }
+
+        val dockX = 0.0f
+        val dockZ = 30.8f
+        val destX = route.targetX
+        val destZ = route.targetZ
+
+        var nextPhase = phase
+        var progress = session.ferryProgress
+        var status = session.statusText
+
+        when (phase) {
+            FerryPhase.BOARDING -> {
+                v.rampOpen = (v.rampOpen + rawDt * 1.4f).coerceAtMost(1f)
+                v.currentSpeed = 0f
+                v.x = dockX
+                v.z = dockZ
+                progress = 0f
+                status = "Rampa açık · ${route.destinationPier} için hazır"
+                if (ferryPhaseElapsed >= 4.2f) {
+                    nextPhase = FerryPhase.DEPARTING
+                    ferryPhaseElapsed = 0f
+                    VehicleAudioPlayer.playFerryHorn()
+                }
+            }
+            FerryPhase.DEPARTING -> {
+                v.rampOpen = (v.rampOpen - rawDt * 1.6f).coerceAtLeast(0f)
+                v.currentSpeed = (v.currentSpeed + rawDt * 2.2f).coerceAtMost(3.2f)
+                val t = (ferryPhaseElapsed / 3.0f).coerceIn(0f, 1f)
+                v.z = dockZ + t * 4.5f
+                v.headingRad = atan2(destX - dockX, destZ - dockZ)
+                progress = t * 0.14f
+                status = "Kadıköy–Moda İskelesi'nden ayrılıyor"
+                if (t >= 1f) {
+                    nextPhase = FerryPhase.SAILING
+                    ferryPhaseElapsed = 0f
+                }
+            }
+            FerryPhase.SAILING -> {
+                val sailDur = (route.voyageDurationSec * 0.65f).coerceAtLeast(10f)
+                val t = (ferryPhaseElapsed / sailDur).coerceIn(0f, 1f)
+                val startZ = dockZ + 4.5f
+                val endZ = destZ - 4.0f
+                val arc = kotlin.math.sin(t * kotlin.math.PI.toFloat()) * if (route == FerryRoute.KARAKOY) -3.5f else 3.5f
+                val tx = dockX + (destX - dockX) * t + arc
+                val tz = startZ + (endZ - startZ) * t
+                v.headingRad = atan2(tx - v.x, tz - v.z)
+                v.x = tx
+                v.z = tz
+                v.currentSpeed = 5.4f
+                progress = 0.14f + t * 0.72f
+                status = "Marmara'da seyirde · ${route.label} yönü"
+                if (t >= 1f) {
+                    nextPhase = FerryPhase.ARRIVING
+                    ferryPhaseElapsed = 0f
+                    VehicleAudioPlayer.playFerryHorn()
+                }
+            }
+            FerryPhase.ARRIVING -> {
+                val t = (ferryPhaseElapsed / 3.2f).coerceIn(0f, 1f)
+                val ease = 1f - (1f - t) * (1f - t)
+                v.x = destX
+                v.z = (destZ - 4.0f) + ease * 4.0f
+                v.currentSpeed = (1f - t) * 4.0f
+                v.rampOpen = if (t > 0.65f) ((t - 0.65f) / 0.35f).coerceIn(0f, 1f) else 0f
+                progress = 0.86f + t * 0.14f
+                status = "${route.destinationPier} yaklaşıyor..."
+                if (t >= 1f) {
+                    nextPhase = FerryPhase.DOCKED_REMOTE
+                    ferryPhaseElapsed = 0f
+                    val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+                    if (profile != null) {
+                        viewModelScope.launch {
+                            repository.updateProfileFields(
+                                currentUserId,
+                                mapOf("inspiration" to (profile.inspiration + 18).coerceAtMost(100))
+                            )
+                        }
+                    }
+                    showToast("${route.destinationPier}'ne yanaşıldı! (+18 İlham)", "#2F6E7E")
+                }
+            }
+            FerryPhase.DOCKED_REMOTE -> {
+                v.x = destX
+                v.z = destZ
+                v.currentSpeed = 0f
+                v.rampOpen = 1f
+                progress = 1f
+                status = "${route.destinationPier} · Dönüşe hazır"
+            }
+            FerryPhase.RETURN_SAILING -> {
+                v.rampOpen = (v.rampOpen - rawDt * 1.6f).coerceAtLeast(0f)
+                val sailDur = (route.voyageDurationSec * 0.6f).coerceAtLeast(10f)
+                val t = (ferryPhaseElapsed / sailDur).coerceIn(0f, 1f)
+                val arc = kotlin.math.sin(t * kotlin.math.PI.toFloat()) * if (route == FerryRoute.KARAKOY) 3.5f else -3.5f
+                val tx = destX + (dockX - destX) * t + arc
+                val tz = destZ + (dockZ - destZ) * t
+                v.headingRad = atan2(tx - v.x, tz - v.z)
+                v.x = tx
+                v.z = tz
+                v.currentSpeed = 5.4f
+                progress = 1f - t
+                status = "Kadıköy–Moda İskelesi'ne dönülüyor"
+                if (t >= 1f) {
+                    nextPhase = FerryPhase.BOARDING
+                    ferryPhaseElapsed = 0f
+                    v.x = dockX
+                    v.z = dockZ
+                    v.currentSpeed = 0f
+                    v.rampOpen = 1f
+                    VehicleAudioPlayer.playFerryHorn()
+                    showToast("Kadıköy–Moda İskelesi'ne döndün!", "#2F6E7E")
+                }
+            }
+        }
+
+        // Player stands on upper deck overlooking the sea
+        _playerX.value = v.x
+        _playerZ.value = v.z
+        _playerFacing.value = v.headingRad
+
+        val knots = (v.currentSpeed * 2.4f).toInt()
+        _activeVehicleSession.value = session.copy(
+            speedDisplay = knots,
+            ferryPhase = nextPhase,
+            ferryProgress = progress,
+            statusText = status
+        )
+    }
+
+    // --- Villa Pool, Prenup Agreement, Courthouse, Hospital, Pharmacy, Cinema & Visual Novel ---
+
+    private fun defaultSpouseWealthFor(spouseUid: String, spouseName: String): Long {
+        return when {
+            spouseUid.contains("defne", ignoreCase = true) || spouseName.contains("Defne", ignoreCase = true) -> 34_000L
+            spouseUid.contains("mert", ignoreCase = true) || spouseName.contains("Mert", ignoreCase = true) -> 42_500L
+            spouseUid.contains("zeynep", ignoreCase = true) || spouseName.contains("Zeynep", ignoreCase = true) -> 29_500L
+            spouseUid.contains("emre", ignoreCase = true) || spouseName.contains("Emre", ignoreCase = true) -> 37_000L
+            spouseUid.contains("caner", ignoreCase = true) || spouseName.contains("Caner", ignoreCase = true) -> 48_000L
+            else -> 32_000L
+        }
+    }
+
+    fun swimInPool() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.homeTier < 4) {
+            showToast("Yüzme havuzu için evini En az Havuzlu Modern Villa'ya yükselt!", "#2F6E7E")
+            return
+        }
+        _worldTapTarget.value = null
+        _playerX.value = POOL_CENTER_X
+        _playerZ.value = POOL_CENTER_Z
+        _activeActionLabel.value = "Havuzda yüzüyor"
+        actionResetMs = System.currentTimeMillis() + 3000L
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "hygiene" to (profile.hygiene + 35).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 34).coerceAtMost(100),
+                    "energy" to (profile.energy + 12).coerceAtMost(100)
+                )
+            )
+            showToast("Villa havuzunda yüzüp serinledin! +35 Hijyen, +34 Eğlence", "#2F6E7E")
+        }
+    }
+
+    fun signPrenupAgreement() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.spouseName.isBlank()) {
+            showToast("Mal Ayrılığı Sözleşmesi için önce bir evlilik yapmış olmalısın.", "#A84A35")
+            return
+        }
+        if (profile.prenupSigned) {
+            showToast("Mal Ayrılığı Sözleşmesi zaten yürürlükte ✓", "#4F6F61")
+            return
+        }
+        val notaryFee = if (profile.careerEnum() == SimCareer.JUDGE) 0L else 650L
+        if (profile.money < notaryFee) {
+            showToast("Noter onay harcı için $notaryFee ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            val currentSpouseMoney = if (profile.spouseMoney > 0L) profile.spouseMoney else defaultSpouseWealthFor(profile.spouseUid, profile.spouseName)
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "prenupSigned" to true,
+                    "spouseMoney" to currentSpouseMoney,
+                    "money" to (profile.money - notaryFee)
+                )
+            )
+            showToast("Mal Ayrılığı Sözleşmesi imzalandı! Mal varlıkların güvende.", "#4F6F61")
+        }
+    }
+
+    private fun resolveCourthouseRole(profile: PlayerProfile, courtCase: CourtCase): CourthouseRole = when {
+        profile.careerEnum() == SimCareer.JUDGE -> CourthouseRole.HAKIM
+        courtCase.isPersonalPlayerCase -> CourthouseRole.DAVACI
+        else -> CourthouseRole.DANISMAN
+    }
+
+    private fun buildCourthouseSession(
+        profile: PlayerProfile,
+        docket: List<CourtCase>,
+        targetCase: CourtCase
+    ): CourthouseSessionState {
+        val role = resolveCourthouseRole(profile, targetCase)
+        return CourthouseSessionState(
+            docketCases = docket,
+            currentCase = targetCase,
+            role = role,
+            trialStage = TrialStage.DOCKET_OPENING,
+            activeSpeakerName = targetCase.plaintiff,
+            casesSolved = _solvedCasesCount.value,
+            judgePoints = _judgePoints.value,
+            appealsAffirmed = _appealsAffirmed.value,
+            appealsOverturned = _appealsOverturned.value,
+            scheduledDay = _simDay.value,
+            scheduledTimeLabel = targetCase.scheduledTimeLabel,
+            minutesArchive = _courtMinutesArchive.value
+        )
+    }
+
+    fun openCourthouse() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: PlayerProfile()
+        val docket = buildDynamicCourtCases(
+            profile = profile,
+            manuscripts = manuscripts.value,
+            ownedRealEstate = _ownedRealEstate.value,
+            ownedBusinesses = _ownedBusinesses.value,
+            simDay = _simDay.value
+        )
+        val existingId = _courthouseSession.value?.currentCase?.id
+        val activeCase = docket.firstOrNull { it.id == existingId }
+            ?: docket[_solvedCasesCount.value % docket.size]
+        _courthouseSession.value = buildCourthouseSession(profile, docket, activeCase)
+        _activePanel.value = ActivePanel.COURTHOUSE
+    }
+
+    fun selectCourtCase(caseId: String) {
+        val session = _courthouseSession.value ?: return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: PlayerProfile()
+        val target = session.docketCases.firstOrNull { it.id == caseId } ?: return
+        _courthouseSession.value = buildCourthouseSession(profile, session.docketCases, target)
+    }
+
+    fun advanceTrialStage(stage: TrialStage) {
+        val session = _courthouseSession.value ?: return
+        val speaker = when (stage) {
+            TrialStage.DOCKET_OPENING -> session.currentCase.plaintiff
+            TrialStage.EVIDENCE_EXAM -> "Bilirkişi & Zabıt"
+            TrialStage.WITNESS_EXAM -> session.currentCase.witnesses.firstOrNull()?.name ?: session.currentCase.defendant
+            TrialStage.VERDICT -> if (session.role == CourthouseRole.HAKIM) "Hakim Kürsüsü" else "Mahkeme Heyeti"
+        }
+        _courthouseSession.value = session.copy(
+            trialStage = stage,
+            activeSpeakerName = speaker
+        )
+    }
+
+    fun inspectCourtEvidence(evidenceId: String) {
+        val session = _courthouseSession.value ?: return
+        if (session.selectedChoice != null) return
+        val ev = session.currentCase.evidenceItems.firstOrNull { it.id == evidenceId } ?: return
+        val updatedIds = session.inspectedEvidenceIds + evidenceId
+        _courthouseSession.value = session.copy(
+            inspectedEvidenceIds = updatedIds,
+            activeSpeakerName = ev.documentType,
+            lastTestimonyReply = ev.inspectionNote
+        )
+        if (ev.isContradiction && !session.inspectedEvidenceIds.contains(evidenceId)) {
+            showToast("Delilde çelişki yakalandı! (+${ev.weightPoints} hazırlık puanı)", "#C99A4E")
+        }
+    }
+
+    fun askWitnessQuestion(witnessName: String, question: WitnessQuestion) {
+        val session = _courthouseSession.value ?: return
+        if (session.selectedChoice != null) return
+        val updatedIds = session.askedQuestionIds + question.id
+        _courthouseSession.value = session.copy(
+            askedQuestionIds = updatedIds,
+            activeSpeakerName = witnessName,
+            lastTestimonyReply = "“${question.answer}”"
+        )
+        if (question.isBreakthrough && !session.askedQuestionIds.contains(question.id)) {
+            showToast("$witnessName kritik ifade verdi!", "#2F6E7E")
+        }
+    }
+
+    fun hireCourtLawyer() {
+        val session = _courthouseSession.value ?: return
+        if (session.lawyerHired || session.selectedChoice != null) return
+        if (session.role == CourthouseRole.HAKIM) {
+            showToast("Hakim kürsüsünde avukat tutmana gerek yok.", "#8C6B32")
+            return
+        }
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cost = session.currentCase.lawyerRetainerCost
+        if (profile.money < cost) {
+            showToast("Avukat vekalet ücreti için $cost ₺ gerekli.", "#A84A35")
+            return
+        }
+        _courthouseSession.value = session.copy(
+            lawyerHired = true,
+            activeSpeakerName = "Av. Selim Erdem",
+            lastTestimonyReply = "Av. Selim Erdem dosyaya dahil oldu (+20 Hazırlık Puanı ve %25 ek tazminat güvencesi)."
+        )
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("money" to (profile.money - cost))
+            )
+            showToast("Av. Selim Erdem vekaleti üstlendi (-$cost ₺)", "#2F6E7E")
+        }
+    }
+
+    fun submitCourtVerdict(choice: CourtCaseChoice) {
+        val session = _courthouseSession.value ?: return
+        if (session.selectedChoice != null) return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+
+        VehicleAudioPlayer.playGavelStrike()
+
+        val appellateOutcome = when {
+            choice.isFairVerdict && session.preparationScore >= 45 -> AppellateOutcome.ONANDI
+            choice.isFairVerdict -> AppellateOutcome.KESINLESTI
+            else -> AppellateOutcome.BOZULDU
+        }
+        val roleMultiplier = when (session.role) {
+            CourthouseRole.HAKIM -> 1.0f
+            CourthouseRole.DAVACI -> if (session.lawyerHired) 1.15f else 0.90f
+            CourthouseRole.DAVALI -> if (session.lawyerHired) 1.05f else 0.80f
+            CourthouseRole.DANISMAN -> if (session.lawyerHired) 0.72f else 0.58f
+        }
+        val appealMultiplier = when (appellateOutcome) {
+            AppellateOutcome.ONANDI -> 1.18f
+            AppellateOutcome.KESINLESTI -> 1.0f
+            AppellateOutcome.BOZULDU -> 0.45f
+        }
+        val prepBonus = 1f + (session.preparationScore / 250f)
+        val reward = (choice.rewardMoney * roleMultiplier * appealMultiplier * prepBonus)
+            .toLong()
+            .coerceAtLeast(250L)
+
+        val repDelta = when (appellateOutcome) {
+            AppellateOutcome.ONANDI -> choice.reputationDelta + 5
+            AppellateOutcome.KESINLESTI -> choice.reputationDelta
+            AppellateOutcome.BOZULDU -> -6
+        }
+        val earnedJudgePoints = when {
+            appellateOutcome == AppellateOutcome.ONANDI -> 22 + session.discoveredContradictions * 4
+            appellateOutcome == AppellateOutcome.KESINLESTI -> 12
+            else -> 2
+        }
+
+        val nextSolved = _solvedCasesCount.value + 1
+        val nextJudgePoints = _judgePoints.value + earnedJudgePoints
+        val nextAffirmed = _appealsAffirmed.value + if (appellateOutcome != AppellateOutcome.BOZULDU) 1 else 0
+        val nextOverturned = _appealsOverturned.value + if (appellateOutcome == AppellateOutcome.BOZULDU) 1 else 0
+
+        _solvedCasesCount.value = nextSolved
+        _judgePoints.value = nextJudgePoints
+        _appealsAffirmed.value = nextAffirmed
+        _appealsOverturned.value = nextOverturned
+
+        val minutesEntry = CourtMinutesEntry(
+            docketNumber = session.currentCase.docketNumber,
+            caseTitle = session.currentCase.title,
+            courtDivision = session.currentCase.courtDivision,
+            roleLabel = session.role.label,
+            verdictLabel = choice.label,
+            legalBasis = choice.legalBasis.ifBlank { session.currentCase.lawReference },
+            appellateOutcome = appellateOutcome,
+            netMoneyDelta = reward,
+            reputationDelta = repDelta,
+            simDay = _simDay.value
+        )
+        val updatedArchive = (listOf(minutesEntry) + _courtMinutesArchive.value).take(12)
+        _courtMinutesArchive.value = updatedArchive
+
+        if (choice.worldIncomeDelta > 0L && appellateOutcome != AppellateOutcome.BOZULDU) {
+            _pendingBulkIncome.value += choice.worldIncomeDelta
+        }
+
+        val worldDeltaNote = if (choice.worldIncomeDelta > 0L && appellateOutcome != AppellateOutcome.BOZULDU) {
+            " · +${choice.worldIncomeDelta} ₺ pasif gelir kasasına işlendi"
+        } else ""
+        val feedbackText = "${choice.outcomeNote} [${appellateOutcome.label}: +$reward ₺ · ${if (repDelta >= 0) "+$repDelta" else "$repDelta"} İtibar$worldDeltaNote]"
+
+        _courthouseSession.value = session.copy(
+            trialStage = TrialStage.VERDICT,
+            selectedChoice = choice,
+            lastAppellateOutcome = appellateOutcome,
+            casesSolved = nextSolved,
+            judgePoints = nextJudgePoints,
+            appealsAffirmed = nextAffirmed,
+            appealsOverturned = nextOverturned,
+            verdictFeedback = feedbackText,
+            minutesArchive = updatedArchive
+        )
+
+        val previousRank = JudicialRank.forPoints(nextJudgePoints - earnedJudgePoints)
+        val newRank = JudicialRank.forPoints(nextJudgePoints)
+
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money + reward),
+                    "reputation" to (profile.reputation + repDelta).coerceAtLeast(0),
+                    "workProgress" to (profile.workProgress + 28).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 12).coerceAtMost(100)
+                )
+            )
+            if (newRank != previousRank && session.role == CourthouseRole.HAKIM) {
+                showToast("Kürsü Terfisi: ${newRank.title}! ⚖️", "#8C6B32")
+            } else {
+                showToast(
+                    "${appellateOutcome.label} · +$reward ₺ duruşma zaptına işlendi",
+                    if (appellateOutcome == AppellateOutcome.BOZULDU) "#C83E3B" else "#4F6F61"
+                )
+            }
+        }
+    }
+
+    fun nextCourtCase() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: PlayerProfile()
+        val docket = buildDynamicCourtCases(
+            profile = profile,
+            manuscripts = manuscripts.value,
+            ownedRealEstate = _ownedRealEstate.value,
+            ownedBusinesses = _ownedBusinesses.value,
+            simDay = _simDay.value
+        )
+        val currentId = _courthouseSession.value?.currentCase?.id
+        val currentIdx = docket.indexOfFirst { it.id == currentId }
+        val nextCase = if (currentIdx >= 0) docket[(currentIdx + 1) % docket.size] else docket[_solvedCasesCount.value % docket.size]
+        _courthouseSession.value = buildCourthouseSession(profile, docket, nextCase)
+    }
+
+    fun treatAtHospital(isPremium: Boolean) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cost = if (isPremium) 420L else 160L
+        if (profile.money < cost) {
+            showToast("Muayene ücreti için $cost ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            val updates = if (isPremium) {
+                mapOf(
+                    "money" to (profile.money - cost),
+                    "energy" to 100,
+                    "hunger" to 100,
+                    "hygiene" to 100
+                )
+            } else {
+                mapOf(
+                    "money" to (profile.money - cost),
+                    "energy" to (profile.energy + 48).coerceAtMost(100),
+                    "hygiene" to (profile.hygiene + 30).coerceAtMost(100)
+                )
+            }
+            repository.updateProfileFields(currentUserId, updates)
+            showToast(
+                if (isPremium) "VIP Check-Up tamamlandı! Tüm temel değerler yenilendi." else "Doktor muayenesi tamam! +48 Enerji, +30 Hijyen",
+                "#4F6F61"
+            )
+        }
+    }
+
+    fun buyPharmacyItem(itemId: String) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        when (itemId) {
+            "vitamin" -> {
+                if (profile.money < 110L) { showToast("Multivitamin için 110 ₺ gerekli.", "#A84A35"); return }
+                viewModelScope.launch {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "money" to (profile.money - 110L),
+                            "energy" to (profile.energy + 34).coerceAtMost(100),
+                            "inspiration" to (profile.inspiration + 18).coerceAtMost(100)
+                        )
+                    )
+                    showToast("Vitamin kompleksi alındı! +34 Enerji, +18 İlham", "#2E8B57")
+                }
+            }
+            "hygiene_kit" -> {
+                if (profile.money < 95L) { showToast("Bakım seti için 95 ₺ gerekli.", "#A84A35"); return }
+                viewModelScope.launch {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "money" to (profile.money - 95L),
+                            "hygiene" to 100
+                        )
+                    )
+                    showToast("Eczane hijyen & kolonya setiyle tertemiz oldun!", "#2E8B57")
+                }
+            }
+            else -> {
+                if (profile.money < 145L) { showToast("Şifa kürü için 145 ₺ gerekli.", "#A84A35"); return }
+                viewModelScope.launch {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "money" to (profile.money - 145L),
+                            "energy" to (profile.energy + 45).coerceAtMost(100),
+                            "hunger" to (profile.hunger + 16).coerceAtMost(100)
+                        )
+                    )
+                    showToast("Enerji & bağışıklık şurubu alındı! +45 Enerji", "#2E8B57")
+                }
+            }
+        }
+    }
+
+    fun watchCinemaMovie(title: String, genreLabel: String, buyPopcorn: Boolean) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cost = 150L + if (buyPopcorn) 65L else 0L
+        if (profile.money < cost) {
+            showToast("Sinema bileti için $cost ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - cost),
+                    "funNeed" to 100,
+                    "inspiration" to (profile.inspiration + 28).coerceAtMost(100),
+                    "socialNeed" to (profile.socialNeed + 16).coerceAtMost(100),
+                    "hunger" to if (buyPopcorn) (profile.hunger + 24).coerceAtMost(100) else profile.hunger
+                )
+            )
+            val snackMsg = if (buyPopcorn) " & patlamış mısır" else ""
+            showToast("“$title” ($genreLabel)$snackMsg harikaydı! +Eğlence, +28 İlham", "#8F2438")
+        }
+    }
+
+    fun openVisualNovel() {
+        _activePanel.value = ActivePanel.VISUAL_NOVEL
+    }
+
+    fun selectVnStory(storyId: String) {
+        val story = VISUAL_NOVEL_STORIES.firstOrNull { it.id == storyId } ?: return
+        _visualNovelState.value = _visualNovelState.value.copy(
+            selectedStoryId = story.id,
+            currentNodeId = story.startNodeId
+        )
+    }
+
+    fun chooseVnOption(choice: VnChoice) {
+        val state = _visualNovelState.value
+        val story = VISUAL_NOVEL_STORIES.firstOrNull { it.id == state.selectedStoryId } ?: return
+        val nextNode = story.nodes[choice.nextNodeId]
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+        val earnedRep = if (nextNode?.isEnding == true) 10 else 0
+        val completed = if (nextNode?.isEnding == true) state.completedStories + story.id else state.completedStories
+
+        _visualNovelState.value = state.copy(
+            currentNodeId = choice.nextNodeId,
+            completedStories = completed
+        )
+
+        if (profile != null && (choice.inspirationDelta != 0 || choice.romanceDelta != 0 || earnedRep != 0)) {
+            viewModelScope.launch {
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf(
+                        "inspiration" to (profile.inspiration + choice.inspirationDelta).coerceIn(0, 100),
+                        "funNeed" to (profile.funNeed + 12).coerceAtMost(100),
+                        "reputation" to (profile.reputation + earnedRep)
+                    )
+                )
+                if (nextNode?.isEnding == true) {
+                    showToast("“${story.title}” bölümü tamamlandı! +10 İtibar", "#C99A4E")
+                }
+            }
+        }
+    }
+
+    fun resetVnStory() {
+        val story = VISUAL_NOVEL_STORIES.firstOrNull { it.id == _visualNovelState.value.selectedStoryId } ?: return
+        _visualNovelState.value = _visualNovelState.value.copy(currentNodeId = story.startNodeId)
+    }
+
+    private fun normalizeAngleRad(angle: Float): Float {
+        var a = angle
+        val twoPi = (kotlin.math.PI * 2.0).toFloat()
+        while (a > kotlin.math.PI) a -= twoPi
+        while (a < -kotlin.math.PI) a += twoPi
+        return a
+    }
+
+    fun collectAllPendingIncome() {
+        val pending = _pendingBulkIncome.value
+        if (pending <= 0L) {
+            showToast("Toplanacak bekleyen gelir bulunmuyor.", "#8E5C3E")
+            return
+        }
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            val newMoney = profile.money + pending
+            repository.updateProfileFields(currentUserId, mapOf("money" to newMoney))
+            _pendingBulkIncome.value = 0L
+            showToast("Tüm villa kiraları, tarım ve işletme gelirleri toplandı! +₺$pending", "#35B5C4")
+        }
+    }
+
+    fun buyRealEstate(type: RealEstateType) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.money < type.purchaseCost) {
+            showToast("Yetersiz bakiye! ${type.label} için ₺${type.purchaseCost} gerekiyor.", "#D64545")
+            return
+        }
+        viewModelScope.launch {
+            val newMoney = profile.money - type.purchaseCost
+            val list = _ownedRealEstate.value.toMutableList()
+            if (!list.contains(type.name)) {
+                list.add(type.name)
+                _ownedRealEstate.value = list
+            }
+            repository.updateProfileFields(currentUserId, mapOf("money" to newMoney, "reputation" to (profile.reputation + 8)))
+            showToast("${type.label} başarıyla satın alındı! +8 İtibar", "#56C24A")
+        }
+    }
+
+    fun buyVehicle(vehicle: LuxuryVehicleType) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.money < vehicle.price) {
+            showToast("Yetersiz bakiye! ${vehicle.label} için ₺${vehicle.price} gerekiyor.", "#D64545")
+            return
+        }
+        viewModelScope.launch {
+            val newMoney = profile.money - vehicle.price
+            val list = _ownedVehicles.value.toMutableList()
+            if (!list.contains(vehicle.name)) {
+                list.add(vehicle.name)
+                _ownedVehicles.value = list
+            }
+            repository.updateProfileFields(currentUserId, mapOf("money" to newMoney, "reputation" to (profile.reputation + vehicle.prestigeBonus / 5)))
+            showToast("${vehicle.label} garaja eklendi! Prestij arttı.", "#C99A4E")
+        }
+    }
+
+    fun buyBusiness(industry: BusinessIndustry) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.money < industry.setupCost) {
+            showToast("Yetersiz bakiye! ${industry.label} kurmak için ₺${industry.setupCost} gerekiyor.", "#D64545")
+            return
+        }
+        viewModelScope.launch {
+            val newMoney = profile.money - industry.setupCost
+            val list = _ownedBusinesses.value.toMutableList()
+            if (!list.contains(industry.name)) {
+                list.add(industry.name)
+                _ownedBusinesses.value = list
+            }
+            repository.updateProfileFields(currentUserId, mapOf("money" to newMoney, "reputation" to (profile.reputation + 12)))
+            showToast("${industry.label} faaliyete geçti! Düzenli pasif gelir eklendi.", "#2F6E7E")
+        }
+    }
+
+    fun cycleSeason() {
+        val next = _gameSeason.value.next()
+        _gameSeason.value = next
+        showToast("Mevsim değişti: ${next.label}", next.accentHex)
+    }
+
+    private fun showToast(text: String, hex: String = "#1B2A38") {
+
+        val toastObj = GameToast(System.currentTimeMillis(), text, hex)
+        _toast.value = toastObj
+        viewModelScope.launch {
+            delay(3000L)
+            if (_toast.value?.id == toastObj.id) _toast.value = null
+        }
+    }
+
+    private companion object {
+        const val TAG = "GameViewModel"
+    }
+}

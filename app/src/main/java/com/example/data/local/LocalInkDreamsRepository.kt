@@ -1,0 +1,1300 @@
+package com.example.data.local
+
+import android.content.Context
+import com.example.data.model.ChatMessage
+import com.example.data.model.FurnitureKind
+import com.example.data.model.HomeWallSegment
+import com.example.data.model.InventoryCategory
+import com.example.data.model.InventoryItem
+import com.example.data.model.LiteraryBackground
+import com.example.data.model.LocalAccountSummary
+import com.example.data.model.Manuscript
+import com.example.data.model.PlacedFurniture
+import com.example.data.model.PlayerPresence
+import com.example.data.model.PlayerProfile
+import com.example.data.model.RoutineActivity
+import com.example.data.model.SIGNABLE_AUTHORS
+import com.example.data.model.SavedCharacter
+import com.example.data.model.ShowcaseBook
+import com.example.data.model.SimNpcState
+import com.example.data.model.SimRole
+import com.example.data.model.SocialEvent
+import com.example.data.model.WallKind
+import com.example.data.model.WallOrientation
+import com.example.data.model.appearanceFromJson
+import com.example.data.model.toAppearanceParams
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.UUID
+
+class LocalInkDreamsRepository(
+    private val dao: InkDreamsDao
+) {
+    constructor(context: Context) : this(InkDreamsDatabase.getInstance(context).dao())
+
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // --- Session & In-Game Accounts ---
+
+    fun observeActiveUserId(): Flow<String?> = dao.observeActiveUserId()
+
+    fun observeSavedAccounts(): Flow<List<LocalAccountSummary>> =
+        combine(dao.observeAccounts(), dao.observeAllProfiles()) { accounts, profiles ->
+            val profileByUid = profiles.associateBy { it.userId }
+            accounts.map { acc ->
+                val p = profileByUid[acc.userId]
+                val bgLabel = p?.let {
+                    LiteraryBackground.entries.firstOrNull { bg -> bg.name == it.background }?.label ?: ""
+                } ?: ""
+                LocalAccountSummary(
+                    userId = acc.userId,
+                    username = acc.username,
+                    displayName = acc.displayName,
+                    penName = p?.penName ?: acc.displayName,
+                    backgroundLabel = bgLabel,
+                    money = p?.money ?: 0L,
+                    reputation = p?.reputation ?: 0,
+                    hasProfile = p != null,
+                    isQuickGuest = acc.isQuickGuest,
+                    preferredGender = acc.preferredGender
+                )
+            }
+        }
+
+    suspend fun getAccountSummary(userId: String): LocalAccountEntity? = dao.getAccountById(userId)
+
+    suspend fun loginInGame(username: String, password: String): Result<String> {
+        return try {
+            ensureWorldSeeded()
+            val cleanUser = normalizeUsername(username)
+            if (cleanUser.length < 3) {
+                return Result.failure(IllegalArgumentException("Kullanıcı adı en az 3 karakter olmalıdır."))
+            }
+            val account = dao.getAccountByUsername(cleanUser)
+                ?: return Result.failure(IllegalArgumentException("Bu kullanıcı adıyla kayıtlı bir karakter bulunamadı."))
+
+            if (!account.isQuickGuest) {
+                if (password.isBlank()) {
+                    return Result.failure(IllegalArgumentException("Lütfen şifreni gir."))
+                }
+                val candidateHash = hashPassword(password, account.salt)
+                if (candidateHash != account.passwordHash) {
+                    return Result.failure(IllegalArgumentException("Şifre hatalı. Tekrar dene."))
+                }
+            }
+            dao.setActiveSession(ActiveSessionEntity(id = 1, activeUserId = account.userId))
+            Result.success(account.userId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun registerInGame(
+        username: String,
+        displayName: String,
+        password: String,
+        preferredGender: String = "WOMAN"
+    ): Result<String> {
+        return try {
+            ensureWorldSeeded()
+            val cleanUser = normalizeUsername(username)
+            if (cleanUser.length < 3) {
+                return Result.failure(IllegalArgumentException("Kullanıcı adı en az 3 karakter olmalıdır."))
+            }
+            if (password.length < 4) {
+                return Result.failure(IllegalArgumentException("Şifre en az 4 karakter olmalıdır."))
+            }
+            val existing = dao.getAccountByUsername(cleanUser)
+            if (existing != null) {
+                return Result.failure(IllegalArgumentException("Bu kullanıcı adı zaten alınmış. Giriş sekmesini kullan."))
+            }
+            val uid = "usr_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+            val salt = generateSalt()
+            val account = LocalAccountEntity(
+                userId = uid,
+                username = cleanUser,
+                displayName = displayName.trim().take(40).ifBlank { username.trim().take(40) },
+                passwordHash = hashPassword(password, salt),
+                salt = salt,
+                isQuickGuest = false,
+                createdAtMs = System.currentTimeMillis(),
+                preferredGender = preferredGender
+            )
+            dao.upsertAccount(account)
+            dao.setActiveSession(ActiveSessionEntity(id = 1, activeUserId = uid))
+            Result.success(uid)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun quickStartGuest(): Result<String> {
+        return try {
+            ensureWorldSeeded()
+            val suffix = (100..999).random()
+            val username = "sim$suffix"
+            val uid = "gst_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+            val account = LocalAccountEntity(
+                userId = uid,
+                username = username,
+                displayName = "Moda Sakini",
+                passwordHash = "",
+                salt = "",
+                isQuickGuest = true,
+                createdAtMs = System.currentTimeMillis()
+            )
+            dao.upsertAccount(account)
+            dao.setActiveSession(ActiveSessionEntity(id = 1, activeUserId = uid))
+            Result.success(uid)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun loginQuickSavedAccount(userId: String): Result<String> {
+        return try {
+            ensureWorldSeeded()
+            val account = dao.getAccountById(userId)
+                ?: return Result.failure(IllegalArgumentException("Kayıtlı hesap bulunamadı."))
+            dao.setActiveSession(ActiveSessionEntity(id = 1, activeUserId = account.userId))
+            Result.success(account.userId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun activateCloudAccount(uid: String, displayName: String): Result<String> {
+        return try {
+            ensureWorldSeeded()
+            val existing = dao.getAccountById(uid)
+            if (existing == null) {
+                val cleanName = displayName.trim().ifBlank { "Bulut Yazarı" }.take(40)
+                val account = LocalAccountEntity(
+                    userId = uid,
+                    username = "cloud_${uid.take(8).lowercase()}",
+                    displayName = cleanName,
+                    passwordHash = "",
+                    salt = "",
+                    isQuickGuest = false,
+                    createdAtMs = System.currentTimeMillis()
+                )
+                dao.upsertAccount(account)
+            }
+            dao.setActiveSession(ActiveSessionEntity(id = 1, activeUserId = uid))
+            Result.success(uid)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun signOut() {
+        dao.setActiveSession(ActiveSessionEntity(id = 1, activeUserId = null))
+    }
+
+    // --- World Seeding ---
+
+    suspend fun ensureWorldSeeded() {
+        val now = System.currentTimeMillis()
+        if (dao.countPresences() == 0) {
+            val npcPresences = listOf(
+                PlayerPresenceEntity(
+                    userId = "npc_defne",
+                    penName = "Defne Karahan",
+                    onlineActive = true,
+                    posX = -15.2,
+                    posZ = -11.5,
+                    facing = 0.2,
+                    venueName = "Moda Kafe",
+                    seatedTyping = false,
+                    skinTone = "#F6DEC8",
+                    hairStyle = "LONG",
+                    hairColor = "#3B281E",
+                    outfitStyle = "TRENCH",
+                    outfitColor = "#2F6E7E",
+                    glassesOn = true,
+                    spouseName = "",
+                    updatedAtMs = now
+                ),
+                PlayerPresenceEntity(
+                    userId = "npc_mert",
+                    penName = "Mert Özdemir",
+                    onlineActive = true,
+                    posX = 15.8,
+                    posZ = -11.5,
+                    facing = 2.9,
+                    venueName = "Kariyer Merkezi",
+                    seatedTyping = false,
+                    skinTone = "#E8BFA0",
+                    hairStyle = "SHORT",
+                    hairColor = "#1E1A18",
+                    outfitStyle = "BLAZER",
+                    outfitColor = "#A84A35",
+                    glassesOn = false,
+                    spouseName = "",
+                    updatedAtMs = now
+                ),
+                PlayerPresenceEntity(
+                    userId = "npc_zeynep",
+                    penName = "Zeynep Arslan",
+                    onlineActive = true,
+                    posX = -1.2,
+                    posZ = 16.5,
+                    facing = 0.0,
+                    venueName = "Marmara İskelesi",
+                    seatedTyping = false,
+                    skinTone = "#F6DEC8",
+                    hairStyle = "BUN",
+                    hairColor = "#6B432A",
+                    outfitStyle = "SWEATER",
+                    outfitColor = "#4F6F61",
+                    glassesOn = true,
+                    spouseName = "",
+                    updatedAtMs = now
+                ),
+                PlayerPresenceEntity(
+                    userId = "npc_caner",
+                    penName = "Caner Demirtaş",
+                    onlineActive = true,
+                    posX = -12.5,
+                    posZ = 11.2,
+                    facing = -0.4,
+                    venueName = "Sahil Parkı",
+                    seatedTyping = false,
+                    skinTone = "#D49B72",
+                    hairStyle = "CURLY",
+                    hairColor = "#2C1E1A",
+                    outfitStyle = "CASUAL",
+                    outfitColor = "#8E5C3E",
+                    glassesOn = false,
+                    spouseName = "",
+                    updatedAtMs = now
+                ),
+                PlayerPresenceEntity(
+                    userId = "npc_emre",
+                    penName = "Emre Kaya",
+                    onlineActive = true,
+                    posX = 14.5,
+                    posZ = 10.5,
+                    facing = 1.6,
+                    venueName = "Moda Sahil",
+                    seatedTyping = false,
+                    skinTone = "#B87A52",
+                    hairStyle = "PONYTAIL",
+                    hairColor = "#1E1A18",
+                    outfitStyle = "SPORT",
+                    outfitColor = "#D49B38",
+                    glassesOn = false,
+                    spouseName = "",
+                    updatedAtMs = now
+                )
+            )
+            npcPresences.forEach { dao.upsertPresence(it) }
+        }
+
+        if (dao.countChatMessages() == 0) {
+            dao.insertChatMessage(
+                ChatMessageEntity(
+                    id = "seed_msg_1",
+                    channelId = "moda_square",
+                    senderId = "npc_defne",
+                    senderName = "Defne Karahan",
+                    text = "Moda Kafe'de taze kahve kokusu var, uğramak isteyen var mı?",
+                    messageKind = "CHAT",
+                    createdAtMs = now - 180_000L
+                )
+            )
+            dao.insertChatMessage(
+                ChatMessageEntity(
+                    id = "seed_msg_2",
+                    channelId = "moda_square",
+                    senderId = "npc_mert",
+                    senderName = "Mert Özdemir",
+                    text = "Kariyer Merkezi'nde yeni projeler açıldı, mesaiye kalanlar terfi alıyor!",
+                    messageKind = "CHAT",
+                    createdAtMs = now - 95_000L
+                )
+            )
+        }
+
+        if (dao.countShowcaseBooks() == 0) {
+            SIGNABLE_AUTHORS.forEachIndexed { idx, author ->
+                dao.upsertShowcaseBook(
+                    ShowcaseBookEntity(
+                        id = "seed_book_$idx",
+                        userId = "npc_seed_$idx",
+                        title = author.bookTitle,
+                        authorName = author.name,
+                        publisherName = "Pera Edebiyat",
+                        genre = author.genre,
+                        synopsis = author.synopsis,
+                        isbn = "978-625-412-0${idx + 1}-${idx + 3}",
+                        quality = author.quality,
+                        unitPrice = 215 + idx * 15,
+                        copiesSold = 480 - idx * 70,
+                        listedActive = true,
+                        coverHex = author.coverHex,
+                        createdAtMs = now - 500_000L,
+                        updatedAtMs = now
+                    )
+                )
+            }
+        }
+    }
+
+    // --- Profile ---
+
+    fun observeProfile(userId: String): Flow<PlayerProfile?> =
+        dao.observeProfile(userId).map { it?.toModel() }
+
+    fun observeSavedCharacters(userId: String): Flow<List<SavedCharacter>> =
+        dao.observeSavedCharacters(userId).map { list -> list.map { it.toModel() } }
+
+    suspend fun upsertSavedCharacterFromCloud(ch: SavedCharacter): Result<Unit> {
+        return try {
+            dao.upsertSavedCharacter(ch.toEntity(ch.updatedAtMs))
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createProfile(profile: PlayerProfile): Result<Unit> {
+        return try {
+            ensureWorldSeeded()
+            val now = System.currentTimeMillis()
+            val sanitized = profile.copy(
+                id = profile.userId,
+                fullName = profile.fullName.trim().take(50).ifBlank { "Elif Yılmaz" },
+                penName = profile.penName.trim().take(50).ifBlank { "Elif" },
+                appearanceJson = profile.appearanceJson.ifBlank { profile.toAppearanceParams().toJsonString() }.take(2500),
+                lastSeenMs = now,
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+            dao.upsertProfile(sanitized.toEntity(now))
+            val existingChars = dao.getSavedCharacters(sanitized.userId)
+            if (existingChars.isEmpty()) {
+                val charId = "chr_${sanitized.userId.take(10)}_${now}"
+                dao.upsertSavedCharacter(
+                    SavedCharacter(
+                        id = charId,
+                        userId = sanitized.userId,
+                        slotName = "Karakter 1",
+                        fullName = sanitized.fullName,
+                        penName = sanitized.penName,
+                        gender = sanitized.gender,
+                        bodyFrame = sanitized.bodyFrame,
+                        clothingPreference = sanitized.clothingPreference,
+                        background = sanitized.background,
+                        aspiration = sanitized.aspiration,
+                        careerId = sanitized.careerId,
+                        personalityTraits = sanitized.personalityTraits,
+                        appearanceJson = sanitized.appearanceJson,
+                        isActive = true,
+                        createdAtMs = now,
+                        updatedAtMs = now
+                    ).toEntity(now)
+                )
+            }
+            ensureStarterHomeSeeded(sanitized.userId)
+            ensureSimRelationshipsSeeded(sanitized.userId)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCharacterAppearance(userId: String, edited: PlayerProfile): Result<SavedCharacter> {
+        return try {
+            val current = dao.getProfile(userId)
+                ?: return Result.failure(IllegalStateException("Sim profili bulunamadı."))
+            val now = System.currentTimeMillis()
+            val json = edited.appearanceJson.ifBlank { edited.toAppearanceParams().toJsonString() }.take(2500)
+            val cleanFull = edited.fullName.trim().take(50).ifBlank { current.fullName }
+            val cleanPen = edited.penName.trim().take(50).ifBlank { current.penName }
+
+            val updatedProfile = current.copy(
+                fullName = cleanFull,
+                penName = cleanPen,
+                gender = edited.gender,
+                bodyFrame = edited.bodyFrame,
+                clothingPreference = edited.clothingPreference,
+                facialHair = edited.facialHair,
+                personalityTraits = edited.personalityTraits.ifBlank { current.personalityTraits },
+                bodyHeight = edited.bodyHeight.coerceIn(0.68f, 1.16f),
+                bodyBuild = edited.bodyBuild.coerceIn(0.82f, 1.24f),
+                shoulderWidth = edited.shoulderWidth.coerceIn(0.84f, 1.24f),
+                faceRoundness = edited.faceRoundness.coerceIn(0.86f, 1.16f),
+                skinTone = edited.skinTone,
+                hairStyle = edited.hairStyle,
+                hairColor = edited.hairColor,
+                eyeColor = edited.eyeColor,
+                outfitStyle = edited.outfitStyle,
+                outfitColor = edited.outfitColor,
+                glassesOn = edited.glassesOn,
+                appearanceJson = json,
+                updatedAtMs = now
+            )
+            dao.upsertProfile(updatedProfile)
+
+            val slots = dao.getSavedCharacters(userId)
+            val activeSlot = slots.firstOrNull { it.isActive } ?: slots.firstOrNull()
+            val savedEntity = if (activeSlot != null) {
+                activeSlot.copy(
+                    fullName = cleanFull,
+                    penName = cleanPen,
+                    gender = edited.gender,
+                    bodyFrame = edited.bodyFrame,
+                    clothingPreference = edited.clothingPreference,
+                    personalityTraits = updatedProfile.personalityTraits,
+                    appearanceJson = json,
+                    isActive = true,
+                    updatedAtMs = now
+                )
+            } else {
+                SavedCharacter(
+                    id = "chr_${now}_${UUID.randomUUID().toString().take(6)}",
+                    userId = userId,
+                    slotName = "Karakter 1",
+                    fullName = cleanFull,
+                    penName = cleanPen,
+                    gender = edited.gender,
+                    bodyFrame = edited.bodyFrame,
+                    clothingPreference = edited.clothingPreference,
+                    background = updatedProfile.background,
+                    aspiration = updatedProfile.aspiration,
+                    careerId = updatedProfile.careerId,
+                    personalityTraits = updatedProfile.personalityTraits,
+                    appearanceJson = json,
+                    isActive = true,
+                    createdAtMs = now,
+                    updatedAtMs = now
+                ).toEntity(now)
+            }
+            dao.upsertSavedCharacter(savedEntity)
+            Result.success(savedEntity.toModel())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createNewCharacterSlot(
+        userId: String,
+        profile: PlayerProfile,
+        slotName: String = ""
+    ): Result<SavedCharacter> {
+        return try {
+            val current = dao.getProfile(userId)
+                ?: return Result.failure(IllegalStateException("Sim profili bulunamadı."))
+            val now = System.currentTimeMillis()
+            val existingCount = dao.getSavedCharacters(userId).size
+            val cleanFull = profile.fullName.trim().take(50).ifBlank { "Yeni Karakter" }
+            val cleanPen = profile.penName.trim().take(50).ifBlank { cleanFull }
+            val json = profile.appearanceJson.ifBlank { profile.toAppearanceParams().toJsonString() }.take(2500)
+            val newId = "chr_${now}_${UUID.randomUUID().toString().take(6)}"
+
+            dao.clearActiveCharacterFlag(userId)
+            val newChar = SavedCharacter(
+                id = newId,
+                userId = userId,
+                slotName = slotName.trim().ifBlank { "Karakter ${existingCount + 1}" }.take(40),
+                fullName = cleanFull,
+                penName = cleanPen,
+                gender = profile.gender,
+                bodyFrame = profile.bodyFrame,
+                clothingPreference = profile.clothingPreference,
+                background = current.background,
+                aspiration = current.aspiration,
+                careerId = current.careerId,
+                personalityTraits = profile.personalityTraits.ifBlank { current.personalityTraits },
+                appearanceJson = json,
+                isActive = true,
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+            dao.upsertSavedCharacter(newChar.toEntity(now))
+
+            dao.upsertProfile(
+                current.copy(
+                    fullName = cleanFull,
+                    penName = cleanPen,
+                    gender = profile.gender,
+                    bodyFrame = profile.bodyFrame,
+                    clothingPreference = profile.clothingPreference,
+                    facialHair = profile.facialHair,
+                    personalityTraits = newChar.personalityTraits,
+                    bodyHeight = profile.bodyHeight.coerceIn(0.68f, 1.16f),
+                    bodyBuild = profile.bodyBuild.coerceIn(0.82f, 1.24f),
+                    shoulderWidth = profile.shoulderWidth.coerceIn(0.84f, 1.24f),
+                    faceRoundness = profile.faceRoundness.coerceIn(0.86f, 1.16f),
+                    skinTone = profile.skinTone,
+                    hairStyle = profile.hairStyle,
+                    hairColor = profile.hairColor,
+                    eyeColor = profile.eyeColor,
+                    outfitStyle = profile.outfitStyle,
+                    outfitColor = profile.outfitColor,
+                    glassesOn = profile.glassesOn,
+                    appearanceJson = json,
+                    updatedAtMs = now
+                )
+            )
+            Result.success(newChar)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun switchActiveCharacter(userId: String, characterId: String): Result<SavedCharacter> {
+        return try {
+            val target = dao.getSavedCharacter(characterId)
+                ?: return Result.failure(IllegalArgumentException("Kayıtlı karakter bulunamadı."))
+            if (target.userId != userId) {
+                return Result.failure(IllegalStateException("Yetkisiz karakter erişimi."))
+            }
+            val current = dao.getProfile(userId)
+                ?: return Result.failure(IllegalStateException("Sim profili bulunamadı."))
+            val now = System.currentTimeMillis()
+            dao.clearActiveCharacterFlag(userId)
+            val activated = target.copy(isActive = true, updatedAtMs = now)
+            dao.upsertSavedCharacter(activated)
+
+            val appear = appearanceFromJson(target.appearanceJson)
+            dao.upsertProfile(
+                current.copy(
+                    fullName = target.fullName,
+                    penName = target.penName,
+                    gender = target.gender,
+                    bodyFrame = target.bodyFrame,
+                    clothingPreference = target.clothingPreference,
+                    facialHair = appear.facialHair,
+                    personalityTraits = target.personalityTraits,
+                    bodyHeight = appear.bodyHeight,
+                    bodyBuild = appear.bodyBuild,
+                    shoulderWidth = appear.shoulderWidth,
+                    faceRoundness = appear.faceRoundness,
+                    skinTone = appear.skinTone,
+                    hairStyle = appear.hairStyle,
+                    hairColor = appear.hairColor,
+                    eyeColor = appear.eyeColor,
+                    outfitStyle = appear.outfitStyle,
+                    outfitColor = appear.outfitColor,
+                    glassesOn = appear.glassesOn,
+                    appearanceJson = target.appearanceJson,
+                    updatedAtMs = now
+                )
+            )
+            Result.success(activated.toModel())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSavedCharacter(userId: String, characterId: String): Result<Unit> {
+        return try {
+            val slots = dao.getSavedCharacters(userId)
+            val target = slots.firstOrNull { it.id == characterId } ?: return Result.success(Unit)
+            if (slots.size <= 1) {
+                return Result.failure(IllegalStateException("En az bir kayıtlı karakter kalmalıdır."))
+            }
+            dao.deleteSavedCharacter(characterId)
+            if (target.isActive) {
+                val next = slots.first { it.id != characterId }
+                switchActiveCharacter(userId, next.id)
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- 10x8 Sims 4 Starter House (Walls, Doors, Windows, Rooms, Furniture) ---
+
+    suspend fun ensureStarterHomeSeeded(userId: String) {
+        val now = System.currentTimeMillis()
+        if (dao.countHomeWalls(userId) == 0) {
+            val walls = mutableListOf<HomeWallSegment>()
+            fun addWall(gx: Int, gz: Int, o: WallOrientation, kind: WallKind = WallKind.SOLID) {
+                val id = "w_${userId}_${o.name}_${gx}_${gz}"
+                walls += HomeWallSegment(id, userId, gx, gz, o, kind)
+            }
+            // House perimeter: gx in 1..8 (8 tiles wide), gz in 1..6 (6 tiles deep)
+            for (gx in 1..8) {
+                val northKind = if (gx == 2 || gx == 6) WallKind.WINDOW else WallKind.SOLID
+                addWall(gx, 1, WallOrientation.NORTH, northKind)
+                val southKind = when (gx) {
+                    4 -> WallKind.DOOR
+                    2, 6 -> WallKind.WINDOW
+                    else -> WallKind.SOLID
+                }
+                addWall(gx, 7, WallOrientation.NORTH, southKind)
+            }
+            for (gz in 1..6) {
+                val westKind = if (gz == 3 || gz == 5) WallKind.WINDOW else WallKind.SOLID
+                addWall(1, gz, WallOrientation.WEST, westKind)
+                val eastKind = if (gz == 3 || gz == 5) WallKind.WINDOW else WallKind.SOLID
+                addWall(9, gz, WallOrientation.WEST, eastKind)
+            }
+            // Interior partitions: Bedroom (gx 1..4, gz 1..3), Bathroom (gx 5..8, gz 1..3)
+            for (gz in 1..3) {
+                addWall(5, gz, WallOrientation.WEST, WallKind.SOLID)
+            }
+            for (gx in 1..8) {
+                val kind = if (gx == 3 || gx == 6) WallKind.DOOR else WallKind.SOLID
+                addWall(gx, 4, WallOrientation.NORTH, kind)
+            }
+            walls.forEach { dao.upsertHomeWall(it.toEntity(now)) }
+        }
+
+        if (dao.countHomeFurniture(userId) == 0) {
+            val starters = listOf(
+                // Bedroom (gx 1..4, gz 1..3)
+                PlacedFurniture("home_bed_$userId", userId, FurnitureKind.BED, gridX = 2, gridZ = 1, rotationQuarter = 0),
+                PlacedFurniture("home_lamp_$userId", userId, FurnitureKind.LAMP, gridX = 1, gridZ = 1, rotationQuarter = 0),
+                PlacedFurniture("home_book_$userId", userId, FurnitureKind.BOOKCASE, gridX = 4, gridZ = 1, rotationQuarter = 0),
+                // Bathroom (gx 5..8, gz 1..3)
+                PlacedFurniture("home_shower_$userId", userId, FurnitureKind.SHOWER, gridX = 8, gridZ = 1, rotationQuarter = 0),
+                PlacedFurniture("home_toilet_$userId", userId, FurnitureKind.TOILET, gridX = 6, gridZ = 1, rotationQuarter = 0),
+                // Kitchen (gx 6..8, gz 4..6)
+                PlacedFurniture("home_fridge_$userId", userId, FurnitureKind.FRIDGE, gridX = 8, gridZ = 4, rotationQuarter = 0),
+                PlacedFurniture("home_stove_$userId", userId, FurnitureKind.STOVE, gridX = 7, gridZ = 4, rotationQuarter = 0),
+                PlacedFurniture("home_dining_$userId", userId, FurnitureKind.DINING_TABLE, gridX = 7, gridZ = 6, rotationQuarter = 0),
+                // Living & Study (gx 1..5, gz 4..6)
+                PlacedFurniture("home_sofa_$userId", userId, FurnitureKind.SOFA, gridX = 2, gridZ = 5, rotationQuarter = 0),
+                PlacedFurniture("home_tv_$userId", userId, FurnitureKind.TV_UNIT, gridX = 2, gridZ = 6, rotationQuarter = 2),
+                PlacedFurniture("home_desk_$userId", userId, FurnitureKind.DESK, gridX = 4, gridZ = 4, rotationQuarter = 0),
+                PlacedFurniture("home_plant_$userId", userId, FurnitureKind.PLANT, gridX = 1, gridZ = 6, rotationQuarter = 0)
+            )
+            starters.forEach { dao.upsertHomeFurniture(it.toEntity(now)) }
+        }
+    }
+
+    suspend fun ensureSimRelationshipsSeeded(userId: String) {
+        if (dao.countSimRelationships(userId) > 0) return
+        val now = System.currentTimeMillis()
+        val townSims = listOf(
+            SimNpcState(
+                id = "rel_${userId}_defne",
+                userId = userId,
+                npcId = "npc_defne",
+                name = "Defne Karahan",
+                traitLabel = "Yaratıcı · Romantik",
+                role = SimRole.NEIGHBOR,
+                friendship = 28,
+                romance = 10,
+                routine = RoutineActivity.COFFEE,
+                posX = -15.2f,
+                posZ = -11.5f,
+                facing = 0.2f,
+                skinTone = "#F6DEC8",
+                hairStyle = "LONG",
+                hairColor = "#3B281E",
+                outfitStyle = "TRENCH",
+                outfitColor = "#2F6E7E",
+                bodyBuild = 0.94f,
+                bodyHeight = 0.98f
+            ),
+            SimNpcState(
+                id = "rel_${userId}_mert",
+                userId = userId,
+                npcId = "npc_mert",
+                name = "Mert Özdemir",
+                traitLabel = "Hırslı · Enerjik",
+                role = SimRole.NEIGHBOR,
+                friendship = 22,
+                romance = 0,
+                routine = RoutineActivity.WORK,
+                posX = 15.8f,
+                posZ = -11.5f,
+                facing = 2.9f,
+                skinTone = "#E8BFA0",
+                hairStyle = "SHORT",
+                hairColor = "#1E1A18",
+                outfitStyle = "BLAZER",
+                outfitColor = "#A84A35",
+                bodyBuild = 1.12f,
+                bodyHeight = 1.06f
+            ),
+            SimNpcState(
+                id = "rel_${userId}_zeynep",
+                userId = userId,
+                npcId = "npc_zeynep",
+                name = "Zeynep Arslan",
+                traitLabel = "Sosyal Kelebek · Neşeli",
+                role = SimRole.NEIGHBOR,
+                friendship = 32,
+                romance = 14,
+                routine = RoutineActivity.STROLL,
+                posX = -1.2f,
+                posZ = 16.5f,
+                facing = 0.0f,
+                skinTone = "#F6DEC8",
+                hairStyle = "BUN",
+                hairColor = "#6B432A",
+                outfitStyle = "SWEATER",
+                outfitColor = "#4F6F61",
+                bodyBuild = 0.92f,
+                bodyHeight = 0.96f
+            ),
+            SimNpcState(
+                id = "rel_${userId}_caner",
+                userId = userId,
+                npcId = "npc_caner",
+                name = "Caner Demirtaş",
+                traitLabel = "Gurme · Neşeli",
+                role = SimRole.NEIGHBOR,
+                friendship = 20,
+                romance = 5,
+                routine = RoutineActivity.STROLL,
+                posX = -12.5f,
+                posZ = 11.2f,
+                facing = -0.4f,
+                skinTone = "#D49B72",
+                hairStyle = "CURLY",
+                hairColor = "#2C1E1A",
+                outfitStyle = "CASUAL",
+                outfitColor = "#8E5C3E",
+                bodyBuild = 1.05f,
+                bodyHeight = 1.02f
+            ),
+            SimNpcState(
+                id = "rel_${userId}_emre",
+                userId = userId,
+                npcId = "npc_emre",
+                name = "Emre Kaya",
+                traitLabel = "Enerjik · Titiz",
+                role = SimRole.NEIGHBOR,
+                friendship = 18,
+                romance = 8,
+                routine = RoutineActivity.HOME_RELAX,
+                posX = 14.5f,
+                posZ = 10.5f,
+                facing = 1.6f,
+                skinTone = "#B87A52",
+                hairStyle = "PONYTAIL",
+                hairColor = "#1E1A18",
+                outfitStyle = "SPORT",
+                outfitColor = "#D49B38",
+                bodyBuild = 0.98f,
+                bodyHeight = 1.01f
+            )
+        )
+        townSims.forEach { dao.upsertSimRelationship(it.toEntity(now)) }
+    }
+
+    // --- Home Walls ---
+
+    fun observeHomeWalls(userId: String): Flow<List<HomeWallSegment>> =
+        dao.observeHomeWalls(userId).map { list -> list.map { it.toModel() } }
+
+    suspend fun upsertHomeWall(wall: HomeWallSegment): Result<Unit> {
+        return try {
+            dao.upsertHomeWall(wall.toEntity())
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteHomeWall(wallId: String): Result<Unit> {
+        return try {
+            dao.deleteHomeWall(wallId)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- Home Furniture ---
+
+    fun observeHomeFurniture(userId: String): Flow<List<PlacedFurniture>> =
+        dao.observeHomeFurniture(userId).map { list -> list.map { it.toModel() } }
+
+    suspend fun upsertHomeFurniture(item: PlacedFurniture): Result<Unit> {
+        return try {
+            dao.upsertHomeFurniture(item.toEntity())
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteHomeFurniture(itemId: String): Result<Unit> {
+        return try {
+            dao.deleteHomeFurniture(itemId)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- Sim Relationships & Family ---
+
+    fun observeSimRelationships(userId: String): Flow<List<SimNpcState>> =
+        dao.observeSimRelationships(userId).map { list -> list.map { it.toModel() } }
+
+    suspend fun upsertSimRelationship(sim: SimNpcState): Result<Unit> {
+        return try {
+            dao.upsertSimRelationship(sim.toEntity())
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- Inventory ---
+
+    fun observeInventory(userId: String): Flow<List<InventoryItem>> =
+        dao.observeInventory(userId).map { list -> list.map { it.toModel() } }
+
+    suspend fun addInventoryItem(
+        userId: String,
+        category: InventoryCategory,
+        refKey: String,
+        title: String,
+        value: Long
+    ): Result<Unit> {
+        return try {
+            val now = System.currentTimeMillis()
+            val existing = dao.getInventoryByRef(userId, refKey)
+            if (existing != null) {
+                dao.upsertInventoryItem(existing.copy(quantity = existing.quantity + 1))
+            } else {
+                dao.upsertInventoryItem(
+                    InventoryItemEntity(
+                        id = "inv_${now}_${UUID.randomUUID().toString().take(6)}",
+                        userId = userId,
+                        category = category.name,
+                        refKey = refKey,
+                        title = title.take(80),
+                        value = value.coerceAtLeast(10L),
+                        quantity = 1,
+                        createdAtMs = now
+                    )
+                )
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun consumeInventoryItem(item: InventoryItem): Result<Unit> {
+        return try {
+            if (item.quantity > 1) {
+                dao.upsertInventoryItem(item.copy(quantity = item.quantity - 1).toEntity())
+            } else {
+                dao.deleteInventoryItem(item.id)
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- Profile Updates ---
+
+    suspend fun updateProfileFields(userId: String, fields: Map<String, Any>): Result<Unit> {
+        return try {
+            val current = dao.getProfile(userId)
+                ?: return Result.failure(IllegalStateException("Sim profili bulunamadı."))
+            val now = System.currentTimeMillis()
+            val updated = current.copy(
+                money = (fields["money"] as? Number)?.toLong()?.coerceIn(0L, 100_000_000L) ?: current.money,
+                hunger = (fields["hunger"] as? Number)?.toInt()?.coerceIn(0, 100) ?: current.hunger,
+                energy = (fields["energy"] as? Number)?.toInt()?.coerceIn(0, 100) ?: current.energy,
+                inspiration = (fields["inspiration"] as? Number)?.toInt()?.coerceIn(0, 100) ?: current.inspiration,
+                hygiene = (fields["hygiene"] as? Number)?.toInt()?.coerceIn(0, 100) ?: current.hygiene,
+                funNeed = (fields["funNeed"] as? Number)?.toInt()?.coerceIn(0, 100) ?: current.funNeed,
+                socialNeed = (fields["socialNeed"] as? Number)?.toInt()?.coerceIn(0, 100) ?: current.socialNeed,
+                reputation = (fields["reputation"] as? Number)?.toInt()?.coerceIn(0, 1_000_000) ?: current.reputation,
+                readers = (fields["readers"] as? Number)?.toInt()?.coerceIn(0, 100_000_000) ?: current.readers,
+                careerId = (fields["careerId"] as? String)?.take(40) ?: current.careerId,
+                careerLevel = (fields["careerLevel"] as? Number)?.toInt()?.coerceIn(1, 5) ?: current.careerLevel,
+                workProgress = (fields["workProgress"] as? Number)?.toInt()?.coerceIn(0, 100) ?: current.workProgress,
+                isWorking = (fields["isWorking"] as? Boolean) ?: current.isWorking,
+                aspiration = (fields["aspiration"] as? String)?.take(40) ?: current.aspiration,
+                personalityTraits = (fields["personalityTraits"] as? String)?.take(120) ?: current.personalityTraits,
+                ownedRing = (fields["ownedRing"] as? String)?.take(60) ?: current.ownedRing,
+                spouseName = (fields["spouseName"] as? String)?.take(50) ?: current.spouseName,
+                spouseUid = (fields["spouseUid"] as? String)?.take(128) ?: current.spouseUid,
+                weddingVenue = (fields["weddingVenue"] as? String)?.take(60) ?: current.weddingVenue,
+                spouseMoney = (fields["spouseMoney"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: current.spouseMoney,
+                prenupSigned = (fields["prenupSigned"] as? Boolean) ?: current.prenupSigned,
+                childName = (fields["childName"] as? String)?.take(50) ?: current.childName,
+                childAgeStage = (fields["childAgeStage"] as? String)?.take(30) ?: current.childAgeStage,
+                homeFloorStyle = (fields["homeFloorStyle"] as? String)?.take(40) ?: current.homeFloorStyle,
+                homeWallStyle = (fields["homeWallStyle"] as? String)?.take(40) ?: current.homeWallStyle,
+                homeTier = (fields["homeTier"] as? Number)?.toInt()?.coerceIn(1, 5) ?: current.homeTier,
+                posX = (fields["posX"] as? Number)?.toDouble() ?: current.posX,
+                posZ = (fields["posZ"] as? Number)?.toDouble() ?: current.posZ,
+                facing = (fields["facing"] as? Number)?.toDouble() ?: current.facing,
+                lastSeenMs = now,
+                updatedAtMs = now
+            )
+            dao.upsertProfile(updated)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- Manuscripts ---
+
+    fun observeManuscripts(userId: String): Flow<List<Manuscript>> =
+        dao.observeManuscripts(userId).map { list -> list.map { it.toModel() } }
+
+    suspend fun createManuscript(ms: Manuscript): Result<String> {
+        return try {
+            val docId = "ms_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
+            val now = System.currentTimeMillis()
+            dao.upsertManuscript(ms.toEntity(docId = docId, uid = ms.userId, now = now))
+            Result.success(docId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateManuscript(manuscriptId: String, fields: Map<String, Any>): Result<Unit> {
+        return try {
+            val current = dao.getManuscript(manuscriptId)
+                ?: return Result.failure(IllegalArgumentException("Taslak bulunamadı."))
+            val now = System.currentTimeMillis()
+            val updated = current.copy(
+                title = (fields["title"] as? String)?.trim()?.take(120)?.ifBlank { current.title } ?: current.title,
+                chapterText = (fields["chapterText"] as? String)?.take(25000) ?: current.chapterText,
+                wordCount = (fields["wordCount"] as? Number)?.toInt()?.coerceIn(0, 500_000) ?: current.wordCount,
+                quality = (fields["quality"] as? Number)?.toInt()?.coerceIn(0, 100) ?: current.quality,
+                venueBonus = (fields["venueBonus"] as? Number)?.toInt()?.coerceIn(0, 50) ?: current.venueBonus,
+                publisherMode = (fields["publisherMode"] as? String) ?: current.publisherMode,
+                publisherName = (fields["publisherName"] as? String)?.take(80) ?: current.publisherName,
+                royaltyRate = (fields["royaltyRate"] as? Number)?.toInt()?.coerceIn(0, 100) ?: current.royaltyRate,
+                advanceAmount = (fields["advanceAmount"] as? Number)?.toInt()?.coerceAtLeast(0) ?: current.advanceAmount,
+                paperType = (fields["paperType"] as? String)?.take(40) ?: current.paperType,
+                bindingType = (fields["bindingType"] as? String)?.take(40) ?: current.bindingType,
+                printRun = (fields["printRun"] as? Number)?.toInt()?.coerceIn(0, 500_000) ?: current.printRun,
+                unitPrice = (fields["unitPrice"] as? Number)?.toInt()?.coerceIn(0, 10_000) ?: current.unitPrice,
+                isbn = (fields["isbn"] as? String)?.take(40) ?: current.isbn,
+                bandrolCode = (fields["bandrolCode"] as? String)?.take(40) ?: current.bandrolCode,
+                stage = (fields["stage"] as? String) ?: current.stage,
+                stageProgress = (fields["stageProgress"] as? Number)?.toInt()?.coerceIn(0, 100) ?: current.stageProgress,
+                copiesSold = (fields["copiesSold"] as? Number)?.toInt()?.coerceAtLeast(0) ?: current.copiesSold,
+                totalRevenue = (fields["totalRevenue"] as? Number)?.toInt()?.coerceAtLeast(0) ?: current.totalRevenue,
+                contractYears = (fields["contractYears"] as? Number)?.toInt()?.coerceIn(1, 10) ?: current.contractYears,
+                edition = (fields["edition"] as? Number)?.toInt()?.coerceAtLeast(1) ?: current.edition,
+                revisionRequired = (fields["revisionRequired"] as? Boolean) ?: current.revisionRequired,
+                revisionNote = (fields["revisionNote"] as? String)?.take(400) ?: current.revisionNote,
+                signingEventDone = (fields["signingEventDone"] as? Boolean) ?: current.signingEventDone,
+                pendingRoyalty = (fields["pendingRoyalty"] as? Number)?.toInt()?.coerceAtLeast(0) ?: current.pendingRoyalty,
+                updatedAtMs = now
+            )
+            dao.upsertManuscript(updated)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- Presence ---
+
+    fun observeOnlinePresence(): Flow<List<PlayerPresence>> =
+        dao.observeOnlinePresences().map { list -> list.map { it.toModel() } }
+
+    suspend fun upsertPresence(presence: PlayerPresence): Result<Unit> {
+        return try {
+            dao.upsertPresence(presence.toEntity())
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- Chat ---
+
+    fun observeChatMessages(): Flow<List<ChatMessage>> =
+        dao.observeChatMessages("moda_square").map { list -> list.map { it.toModel() }.takeLast(45) }
+
+    suspend fun sendChatMessage(
+        senderId: String,
+        senderName: String,
+        text: String,
+        kind: String = "CHAT",
+        triggerNpcReply: Boolean = true
+    ): Result<ChatMessage> {
+        return try {
+            val trimmed = text.trim().take(280)
+            require(trimmed.isNotEmpty()) { "Mesaj boş olamaz." }
+            val now = System.currentTimeMillis()
+            val msgId = "msg_${now}_${UUID.randomUUID().toString().take(6)}"
+            val entity = ChatMessageEntity(
+                id = msgId,
+                channelId = "moda_square",
+                senderId = senderId,
+                senderName = senderName.trim().take(50).ifBlank { "Sim" },
+                text = trimmed,
+                messageKind = kind,
+                createdAtMs = now
+            )
+            dao.insertChatMessage(entity)
+            if (kind == "CHAT" && triggerNpcReply) {
+                scheduleNpcChatReply(senderName, trimmed)
+            }
+            Result.success(entity.toModel())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun scheduleNpcChatReply(playerName: String, message: String) {
+        backgroundScope.launch {
+            delay(1200L)
+            val lower = message.lowercase()
+            val (npcId, npcName, reply) = when {
+                lower.contains("kahve") || lower.contains("kafe") ->
+                    Triple("npc_defne", "Defne Karahan", "$playerName, Moda Kafe'de masam boş; gel bir kahve içelim!")
+                lower.contains("iş") || lower.contains("terfi") || lower.contains("kariyer") ->
+                    Triple("npc_mert", "Mert Özdemir", "Harika gidiyor $playerName! Kariyer Merkezi'nde sıkı çalışınca terfi çabuk geliyor.")
+                else ->
+                    Triple("npc_zeynep", "Zeynep Arslan", "Merhaba $playerName! Bugün Sahil Parkı'nda hava harika.")
+            }
+            val now = System.currentTimeMillis()
+            dao.insertChatMessage(
+                ChatMessageEntity(
+                    id = "npc_msg_${now}_${UUID.randomUUID().toString().take(4)}",
+                    channelId = "moda_square",
+                    senderId = npcId,
+                    senderName = npcName,
+                    text = reply,
+                    messageKind = "CHAT",
+                    createdAtMs = now
+                )
+            )
+        }
+    }
+
+    // --- Social Events ---
+
+    fun observeSocialEvents(userId: String): Flow<List<SocialEvent>> =
+        dao.observeSocialEvents(userId).map { list -> list.map { it.toModel() } }
+
+    suspend fun createSocialEvent(
+        fromUid: String,
+        fromName: String,
+        toUid: String,
+        toName: String,
+        eventType: String,
+        ringName: String = "",
+        venueName: String = "",
+        note: String = ""
+    ): Result<SocialEvent> {
+        return try {
+            require(toUid.isNotBlank() && toUid != fromUid) { "Geçerli bir Sim seçmelisin." }
+            val now = System.currentTimeMillis()
+            val evId = "ev_${now}_${UUID.randomUUID().toString().take(6)}"
+            val event = SocialEventEntity(
+                id = evId,
+                fromUid = fromUid,
+                fromName = fromName.trim().take(50).ifBlank { "Sim" },
+                toUid = toUid,
+                toName = toName.trim().take(50).ifBlank { "Sim" },
+                eventType = eventType,
+                status = "PENDING",
+                ringName = ringName.take(60),
+                venueName = venueName.take(60),
+                note = note.take(200),
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+            dao.upsertSocialEvent(event)
+            if (toUid.startsWith("npc_")) {
+                scheduleNpcSocialResponse(event)
+            }
+            Result.success(event.toModel())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun scheduleNpcSocialResponse(ev: SocialEventEntity) {
+        backgroundScope.launch {
+            delay(1000L)
+            val now = System.currentTimeMillis()
+            dao.upsertSocialEvent(ev.copy(status = "ACCEPTED", updatedAtMs = now))
+            if (ev.eventType == "MARRIAGE_PROPOSAL") {
+                val profile = dao.getProfile(ev.fromUid)
+                if (profile != null && profile.spouseName.isBlank()) {
+                    dao.upsertProfile(
+                        profile.copy(
+                            spouseName = ev.toName,
+                            spouseUid = ev.toUid,
+                            weddingVenue = ev.venueName,
+                            spouseMoney = if (profile.spouseMoney == 0L) 34_000L else profile.spouseMoney,
+                            reputation = profile.reputation + 15,
+                            updatedAtMs = now
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun respondToSocialEvent(event: SocialEvent, accept: Boolean): Result<SocialEvent> {
+        return try {
+            val current = dao.getSocialEvent(event.id)
+            val newStatus = if (accept) "ACCEPTED" else "DECLINED"
+            val now = System.currentTimeMillis()
+            val updatedEntity = if (current != null) {
+                current.copy(status = newStatus, updatedAtMs = now)
+            } else {
+                SocialEventEntity(
+                    id = event.id,
+                    fromUid = event.fromUid,
+                    fromName = event.fromName,
+                    toUid = event.toUid,
+                    toName = event.toName,
+                    eventType = event.eventType,
+                    status = newStatus,
+                    ringName = event.ringName,
+                    venueName = event.venueName,
+                    note = event.note,
+                    createdAtMs = event.createdAtMs,
+                    updatedAtMs = now
+                )
+            }
+            dao.upsertSocialEvent(updatedEntity)
+            Result.success(updatedEntity.toModel())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertSocialEvent(event: SocialEvent) {
+        dao.upsertSocialEvent(
+            SocialEventEntity(
+                id = event.id,
+                fromUid = event.fromUid,
+                fromName = event.fromName,
+                toUid = event.toUid,
+                toName = event.toName,
+                eventType = event.eventType,
+                status = event.status,
+                ringName = event.ringName,
+                venueName = event.venueName,
+                note = event.note,
+                createdAtMs = event.createdAtMs,
+                updatedAtMs = event.updatedAtMs
+            )
+        )
+    }
+
+    // --- Showcase Books ---
+
+    fun observeShowcaseBooks(): Flow<List<ShowcaseBook>> =
+        dao.observeShowcaseBooks().map { list -> list.map { it.toModel() } }
+
+    suspend fun publishToShowcase(ms: Manuscript): Result<Unit> {
+        return try {
+            val now = System.currentTimeMillis()
+            val bookId = "bk_${ms.id}"
+            dao.upsertShowcaseBook(
+                ShowcaseBookEntity(
+                    id = bookId,
+                    userId = ms.userId,
+                    title = ms.title.trim().take(120).ifBlank { "Yeni Kitap" },
+                    authorName = ms.authorName.trim().take(60).ifBlank { "Yazar" },
+                    publisherName = ms.publisherName.trim().take(80).ifBlank { "Bağımsız Basım" },
+                    genre = ms.genre.take(40).ifBlank { "Roman" },
+                    synopsis = ms.synopsis.take(500),
+                    isbn = ms.isbn.take(40),
+                    quality = ms.quality.coerceIn(0, 100),
+                    unitPrice = ms.unitPrice.coerceIn(0, 10_000),
+                    copiesSold = ms.copiesSold.coerceAtLeast(0),
+                    listedActive = true,
+                    coverHex = ms.coverHex.take(12),
+                    createdAtMs = now,
+                    updatedAtMs = now
+                )
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- Helpers ---
+
+    private fun normalizeUsername(raw: String): String =
+        raw.trim().lowercase().replace(Regex("\\s+"), "_")
+
+    private fun generateSalt(): String {
+        val bytes = ByteArray(16)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun hashPassword(password: String, salt: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val hash = digest.digest("$salt:$password".toByteArray(Charsets.UTF_8))
+        return hash.joinToString("") { "%02x".format(it) }
+    }
+}
