@@ -247,7 +247,9 @@ fun GameWorldScreen(
         activeVehicleId = activeVehicleSession?.vehicleId,
         activeVehicleKind = activeVehicleSession?.kind,
         activeVehicleBob = activeVehicleObj?.bobOffset ?: 0f,
-        specialDay = activeSpecialDay
+        specialDay = activeSpecialDay,
+        ferrySeatArea = activeVehicleSession?.ferrySeatArea ?: com.example.data.model.FerrySeatArea.OPEN_DECK,
+        ferryTeaSimitServed = activeVehicleSession?.teaSimitEnjoyed == true
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -592,6 +594,7 @@ fun GameWorldScreen(
                     onHonkOrWhistle = viewModel::honkOrWhistle,
                     onAutoDriveTo = viewModel::autoDriveToVenue,
                     onSelectFerryRoute = viewModel::selectFerryRoute,
+                    onSelectFerrySeatArea = viewModel::selectFerrySeatArea,
                     onStartFerryNow = viewModel::startFerryVoyageNow,
                     onEnjoyTeaSimit = viewModel::enjoyFerryTeaAndSimit,
                     onExitVehicle = viewModel::exitVehicle,

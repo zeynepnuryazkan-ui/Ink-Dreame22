@@ -55,6 +55,7 @@ import com.example.data.model.TimeMood
 import com.example.data.model.ActiveVehicleSession
 import com.example.data.model.FerryPhase
 import com.example.data.model.FerryRoute
+import com.example.data.model.FerrySeatArea
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehiclePrompt
 import com.example.data.model.VehicleState
@@ -4285,9 +4286,7 @@ class GameViewModel(
         ferry.rampOpen = 1f
         ferryPhaseElapsed = 0f
         ferrySeagullCooldown = 2.4f
-        _playerX.value = ferry.x
-        _playerZ.value = ferry.z
-        _playerFacing.value = 0f
+        updateFerryPlayerSeat(ferry, FerrySeatArea.OPEN_DECK)
         _cameraYaw.value = 0.65f
         _activeVehicleSession.value = ActiveVehicleSession(
             vehicleId = ferry.id,
@@ -4296,12 +4295,41 @@ class GameViewModel(
             ferryPhase = FerryPhase.BOARDING,
             ferryRoute = route,
             ferryProgress = 0f,
+            ferrySeatArea = FerrySeatArea.OPEN_DECK,
             teaSimitEnjoyed = false,
             statusText = "Biniş rampası açık · ${route.destinationPier}"
         )
         _activeActionLabel.value = "${route.label} Vapuru"
         VehicleAudioPlayer.playFerryHorn()
         showToast("${route.label} vapuruna bindin! Bilet: ${route.fare} ₺", "#2F6E7E")
+    }
+
+    private fun updateFerryPlayerSeat(v: VehicleState, area: FerrySeatArea) {
+        val rad = v.headingRad
+        val fwdX = kotlin.math.sin(rad)
+        val fwdZ = kotlin.math.cos(rad)
+        val rightX = kotlin.math.cos(rad)
+        val rightZ = -kotlin.math.sin(rad)
+        val localRight = if (area == FerrySeatArea.OPEN_DECK) 0.84f else 0.88f
+        val localFwd = if (area == FerrySeatArea.OPEN_DECK) 2.85f else 0.45f
+        val facingOffset = if (area == FerrySeatArea.OPEN_DECK) -1.35f else -(kotlin.math.PI.toFloat() * 0.5f)
+        _playerX.value = v.x + fwdX * localFwd + rightX * localRight
+        _playerZ.value = v.z + fwdZ * localFwd + rightZ * localRight
+        _playerFacing.value = rad + facingOffset
+        _isSeated.value = true
+    }
+
+    fun selectFerrySeatArea(area: FerrySeatArea) {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.FERRY || session.ferrySeatArea == area) return
+        val ferry = vehicles.firstOrNull { it.id == session.vehicleId } ?: return
+        updateFerryPlayerSeat(ferry, area)
+        _activeVehicleSession.value = session.copy(ferrySeatArea = area)
+        showToast(
+            if (area == FerrySeatArea.SALOON) "İç salonda pencere kenarına oturdun"
+            else "Açık güvertede deniz manzarasına geçtin",
+            "#2F6E7E"
+        )
     }
 
     fun selectFerryRoute(route: FerryRoute) {
@@ -4758,10 +4786,8 @@ class GameViewModel(
             }
         }
 
-        // Player stands on upper deck overlooking the sea
-        _playerX.value = v.x
-        _playerZ.value = v.z
-        _playerFacing.value = v.headingRad
+        // Keep player seated cleanly on either the open bow bench or the saloon window bench
+        updateFerryPlayerSeat(v, session.ferrySeatArea)
 
         val knots = (v.currentSpeed * 2.4f).toInt()
         _activeVehicleSession.value = session.copy(

@@ -2,6 +2,7 @@ package com.example.ui.gl
 
 import android.opengl.GLES20
 import com.example.data.model.DistrictVenue
+import com.example.data.model.FerrySeatArea
 import com.example.data.model.FurnitureKind
 import com.example.data.model.HOME_GRID_COLS
 import com.example.data.model.HOME_GRID_ROWS
@@ -60,7 +61,9 @@ class FurnitureAndCity3DRenderer(
         vehicles: List<VehicleState>,
         cats: List<StreetCatState>,
         timeSec: Float,
-        specialDay: SpecialDayTheme = SpecialDayTheme.NONE
+        specialDay: SpecialDayTheme = SpecialDayTheme.NONE,
+        activeFerrySeatArea: FerrySeatArea = FerrySeatArea.OPEN_DECK,
+        ferryTeaSimitServed: Boolean = false
     ) {
         // Expansive Istanbul peninsula ground terrain (ends cleanly at beach shoreline z = 21.5)
         shader.drawMesh(
@@ -180,7 +183,7 @@ class FurnitureAndCity3DRenderer(
 
         // Animated 3D Cars, Taxis, Historic Tram & Bosphorus Ferries
         for (v in vehicles) {
-            drawVehicle3D(vpMatrix, v, timeSec)
+            drawVehicle3D(vpMatrix, v, timeSec, activeFerrySeatArea, ferryTeaSimitServed)
         }
 
         // Circling Marmara seagulls around the pier & ferries
@@ -690,7 +693,13 @@ class FurnitureAndCity3DRenderer(
         }
     }
 
-    private fun drawVehicle3D(vpMatrix: FloatArray, v: VehicleState, timeSec: Float) {
+    private fun drawVehicle3D(
+        vpMatrix: FloatArray,
+        v: VehicleState,
+        timeSec: Float,
+        activeFerrySeatArea: FerrySeatArea = FerrySeatArea.OPEN_DECK,
+        ferryTeaSimitServed: Boolean = false
+    ) {
         val body = GlMath.parseHexToRgba(v.bodyHex)
         val rotY = (v.headingRad * 180f / PI.toFloat())
         val rad = v.headingRad
@@ -703,12 +712,33 @@ class FurnitureAndCity3DRenderer(
         val isTram = v.kind == VehicleKind.TRAM
         val isTaxi = v.kind == VehicleKind.TAXI
         val length = when {
-            isFerry -> 8.2f
+            isFerry -> 9.4f
             isTram -> 5.2f
             else -> 2.85f
         }
-        val width = if (isFerry) 2.75f else 1.48f
+        val width = if (isFerry) 3.2f else 1.48f
         val yBase = if (isFerry) 0.38f + v.bobOffset else 0.48f
+
+        if (isFerry) {
+            drawFerry3D(
+                vpMatrix = vpMatrix,
+                v = v,
+                body = body,
+                rotY = rotY,
+                fwdX = fwdX,
+                fwdZ = fwdZ,
+                rightX = rightX,
+                rightZ = rightZ,
+                width = width,
+                length = length,
+                yBase = yBase,
+                timeSec = timeSec,
+                cutawayRoof = v.isPlayerControlled && activeFerrySeatArea == FerrySeatArea.SALOON,
+                activeSeatArea = activeFerrySeatArea,
+                teaSimitServed = v.isPlayerControlled && ferryTeaSimitServed
+            )
+            return
+        }
 
         // Chassis with subtle pitch (dive/squat) and roll (corner lean / wave roll)
         shader.drawMesh(
@@ -716,86 +746,15 @@ class FurnitureAndCity3DRenderer(
             shader.buildModelMatrix(
                 v.x, yBase, v.z,
                 rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg,
-                sx = width, sy = if (isFerry) 0.65f else 0.54f, sz = length
+                sx = width, sy = 0.54f, sz = length
             ),
             body, specular = 0.55f
         )
 
-        if (isFerry) {
-            // Dark navy waterline hull trim
-            shader.drawMesh(
-                meshes.cube, vpMatrix,
-                shader.buildModelMatrix(v.x, yBase - 0.24f, v.z, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = width + 0.14f, sy = 0.26f, sz = length + 0.25f),
-                floatArrayOf(0.09f, 0.17f, 0.28f, 1f), specular = 0.4f
-            )
-            // Main passenger saloon with warm glowing cabin windows
-            shader.drawMesh(
-                meshes.cube, vpMatrix,
-                shader.buildModelMatrix(v.x, yBase + 0.56f, v.z, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = width * 0.86f, sy = 0.54f, sz = length * 0.64f),
-                whiteMat, specular = 0.5f
-            )
-            shader.drawMesh(
-                meshes.cube, vpMatrix,
-                shader.buildModelMatrix(v.x, yBase + 0.60f, v.z, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = width * 0.89f, sy = 0.22f, sz = length * 0.56f),
-                floatArrayOf(0.98f, 0.88f, 0.62f, 1f), specular = 0.75f, emission = 0.28f
-            )
-            // Open upper observation deck + iconic Şehir Hatları yellow/black funnel
-            shader.drawMesh(
-                meshes.cube, vpMatrix,
-                shader.buildModelMatrix(v.x, yBase + 1.02f, v.z, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = width * 0.76f, sy = 0.34f, sz = length * 0.48f),
-                floatArrayOf(0.94f, 0.92f, 0.86f, 1f), specular = 0.45f
-            )
-            shader.drawMesh(
-                meshes.cylinder, vpMatrix,
-                shader.buildModelMatrix(v.x, yBase + 1.62f, v.z, rotYDeg = rotY, sx = 0.68f, sy = 0.96f, sz = 0.68f),
-                roadLineCol, specular = 0.32f
-            )
-            shader.drawMesh(
-                meshes.cylinder, vpMatrix,
-                shader.buildModelMatrix(v.x, yBase + 2.04f, v.z, rotYDeg = rotY, sx = 0.70f, sy = 0.20f, sz = 0.70f),
-                blackMat, specular = 0.2f
-            )
-            // Animated steam puffs drifting gently from the funnel
-            for (s in 0..2) {
-                val p = (timeSec * 0.9f + s * 0.33f) % 1f
-                val sx = v.x - fwdX * (p * 1.4f)
-                val sz = v.z - fwdZ * (p * 1.4f)
-                val sy = yBase + 2.3f + p * 1.5f
-                val r = 0.28f + p * 0.46f
-                shader.drawMesh(
-                    meshes.sphere, vpMatrix,
-                    shader.buildModelMatrix(sx, sy, sz, sx = r, sy = r * 0.8f, sz = r),
-                    floatArrayOf(0.95f, 0.96f, 0.98f, 1f), specular = 0.05f, emission = 0.12f
-                )
-            }
-            // Foamy wake trail behind moving ferry
-            if (v.currentSpeed > 0.4f) {
-                for (w in 1..3) {
-                    val distBack = 4.6f + w * 2.2f + (timeSec * 1.5f % 1.2f)
-                    val wx = v.x - fwdX * distBack
-                    val wz = v.z - fwdZ * distBack
-                    val ww = width * (0.72f + w * 0.25f)
-                    shader.drawMesh(
-                        meshes.cube, vpMatrix,
-                        shader.buildModelMatrix(wx, -0.06f, wz, rotYDeg = rotY, sx = ww, sy = 0.05f, sz = 1.1f),
-                        floatArrayOf(0.84f, 0.94f, 0.98f, 1f), specular = 0.25f, emission = 0.12f
-                    )
-                }
-            }
-            // Lowering wooden boarding ramp when docked/boarding
-            if (v.rampOpen > 0.05f) {
-                val rampLen = 2.4f * v.rampOpen
-                shader.drawMesh(
-                    meshes.cube, vpMatrix,
-                    shader.buildModelMatrix(v.x, yBase + 0.12f, v.z - 2.4f - rampLen * 0.5f, sx = 1.25f, sy = 0.12f, sz = rampLen),
-                    woodLight, specular = 0.15f
-                )
-            }
-        } else {
-            // Car / Taxi / Tram cabin glasshouse
-            shader.drawMesh(
-                meshes.cube, vpMatrix,
-                shader.buildModelMatrix(v.x, yBase + 0.48f, v.z, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = width * 0.84f, sy = 0.48f, sz = length * 0.58f),
+        // Car / Taxi / Tram cabin glasshouse
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(v.x, yBase + 0.48f, v.z, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = width * 0.84f, sy = 0.48f, sz = length * 0.58f),
                 floatArrayOf(0.80f, 0.89f, 0.96f, 1f), specular = 0.85f
             )
             // Classic yellow roof TAKSİ beacon sign
@@ -868,6 +827,216 @@ class FurnitureAndCity3DRenderer(
                     )
                 }
             }
+    }
+
+    private fun drawFerry3D(
+        vpMatrix: FloatArray,
+        v: VehicleState,
+        body: FloatArray,
+        rotY: Float,
+        fwdX: Float,
+        fwdZ: Float,
+        rightX: Float,
+        rightZ: Float,
+        width: Float,
+        length: Float,
+        yBase: Float,
+        timeSec: Float,
+        cutawayRoof: Boolean,
+        activeSeatArea: FerrySeatArea,
+        teaSimitServed: Boolean
+    ) {
+        val navyCol = floatArrayOf(0.09f, 0.17f, 0.28f, 1f)
+        val cushionNavy = floatArrayOf(0.13f, 0.26f, 0.42f, 1f)
+        val teakCol = floatArrayOf(0.56f, 0.37f, 0.21f, 1f)
+        val teakDark = floatArrayOf(0.39f, 0.25f, 0.14f, 1f)
+        val deckCream = floatArrayOf(0.95f, 0.94f, 0.90f, 1f)
+        val warmLamp = floatArrayOf(1.0f, 0.88f, 0.58f, 1f)
+        val teaRed = floatArrayOf(0.76f, 0.16f, 0.14f, 1f)
+        val simitGold = floatArrayOf(0.84f, 0.58f, 0.24f, 1f)
+        val lifebuoyOrange = floatArrayOf(0.92f, 0.34f, 0.16f, 1f)
+
+        fun fBox(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: FloatArray, spec: Float = 0.28f, emit: Float = 0f) {
+            val wx = v.x + fwdX * lz + rightX * lx
+            val wz = v.z + fwdZ * lz + rightZ * lx
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(wx, yBase + ly, wz, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = sx, sy = sy, sz = sz),
+                col, specular = spec, emission = emit
+            )
+        }
+
+        fun fCyl(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: FloatArray, spec: Float = 0.3f, emit: Float = 0f) {
+            val wx = v.x + fwdX * lz + rightX * lx
+            val wz = v.z + fwdZ * lz + rightZ * lx
+            shader.drawMesh(
+                meshes.cylinder, vpMatrix,
+                shader.buildModelMatrix(wx, yBase + ly, wz, rotYDeg = rotY, sx = sx, sy = sy, sz = sz),
+                col, specular = spec, emission = emit
+            )
+        }
+
+        // 1. Waterline & main hull (deck top surface sits at yBase + 0.34f)
+        fBox(0f, -0.24f, 0f, width + 0.16f, 0.26f, length + 0.24f, navyCol, spec = 0.42f)
+        fBox(0f, 0.0f, 0f, width, 0.68f, length, body, spec = 0.45f)
+        // Teakwood plank main deck (slightly raised above hull slab)
+        fBox(0f, 0.345f, 0f, width - 0.18f, 0.04f, length - 0.22f, teakCol, spec = 0.14f)
+        // Subtle navy accent band around hull
+        fBox(0f, 0.21f, 0f, width + 0.03f, 0.11f, length + 0.02f, navyCol, spec = 0.35f)
+
+        // 2. Open bow & stern railings with brass top rail & lifebuoys
+        for (side in floatArrayOf(-1f, 1f)) {
+            val rx = side * (width * 0.5f - 0.08f)
+            // Side lower gunwale & brass rail along fore & aft open decks
+            fBox(rx, 0.60f, 3.12f, 0.08f, 0.46f, 2.86f, deckCream, spec = 0.35f)
+            fBox(rx, 0.85f, 3.12f, 0.10f, 0.05f, 2.88f, goldMat, spec = 0.7f)
+            fBox(rx, 0.60f, -3.22f, 0.08f, 0.46f, 2.66f, deckCream, spec = 0.35f)
+            fBox(rx, 0.85f, -3.22f, 0.10f, 0.05f, 2.68f, goldMat, spec = 0.7f)
+            // Iconic orange lifebuoys mounted outside the bow railings
+            fCyl(side * (width * 0.5f + 0.02f), 0.68f, 3.55f, 0.36f, 0.12f, 0.36f, lifebuoyOrange, spec = 0.2f)
+        }
+        // Bow front railing & stern back railing
+        fBox(0f, 0.60f, length * 0.5f - 0.10f, width - 0.10f, 0.46f, 0.09f, deckCream, spec = 0.35f)
+        fBox(0f, 0.85f, length * 0.5f - 0.10f, width - 0.06f, 0.05f, 0.11f, goldMat, spec = 0.7f)
+        fBox(0f, 0.60f, -length * 0.5f + 0.10f, width - 0.10f, 0.46f, 0.09f, deckCream, spec = 0.35f)
+        fBox(0f, 0.85f, -length * 0.5f + 0.10f, width - 0.06f, 0.05f, 0.11f, goldMat, spec = 0.7f)
+
+        // 3. Open Bow Deck wooden viewing benches (completely clear of roof & funnel!)
+        for (side in floatArrayOf(-1f, 1f)) {
+            val bx = side * 0.88f
+            // Bench seat cushion & teak slats (top sits at yBase + 0.72f -> exact seated hip match!)
+            fBox(bx, 0.66f, 2.85f, 0.50f, 0.11f, 1.48f, teakDark, spec = 0.18f)
+            fBox(bx, 0.715f, 2.85f, 0.44f, 0.045f, 1.40f, cushionNavy, spec = 0.12f)
+            // Legs
+            for (end in floatArrayOf(-0.56f, 0.56f)) {
+                fBox(bx, 0.49f, 2.85f + end, 0.44f, 0.28f, 0.08f, whiteMat, spec = 0.3f)
+            }
+            // Outer backrest
+            fBox(bx + side * 0.23f, 0.94f, 2.85f, 0.08f, 0.44f, 1.46f, teakCol, spec = 0.18f)
+        }
+        // Small brass/teak tea table beside the player's starboard open-deck bench
+        fBox(0.84f, 0.64f, 1.98f, 0.44f, 0.06f, 0.44f, teakCol, spec = 0.22f)
+        fCyl(0.84f, 0.49f, 1.98f, 0.08f, 0.28f, 0.08f, metalCol, spec = 0.7f)
+
+        // 4. Center Glass-Walled Passenger Saloon (z = -1.90 .. +1.70)
+        // Low lower cabin walls (so passengers inside are clearly visible!)
+        for (side in floatArrayOf(-1f, 1f)) {
+            val wx = side * 1.38f
+            fBox(wx, 0.62f, -0.10f, 0.10f, 0.54f, 3.60f, deckCream, spec = 0.35f)
+            // Thin window mullions / pillars supporting the roof
+            for (pz in floatArrayOf(-1.85f, -0.60f, 0.60f, 1.65f)) {
+                fBox(wx, 1.38f, pz, 0.11f, 1.08f, 0.10f, deckCream, spec = 0.35f)
+            }
+            // Window sill brass trim
+            fBox(wx, 0.90f, -0.10f, 0.13f, 0.04f, 3.62f, goldMat, spec = 0.7f)
+        }
+        // Front & rear saloon lower bulkheads with doorway gaps
+        for (side in floatArrayOf(-1f, 1f)) {
+            fBox(side * 0.92f, 1.12f, 1.68f, 0.92f, 1.54f, 0.10f, deckCream, spec = 0.3f)
+            fBox(side * 0.92f, 1.12f, -1.88f, 0.92f, 1.54f, 0.10f, deckCream, spec = 0.3f)
+        }
+        // Subtle warm translucent glass panes on saloon sides
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        for (side in floatArrayOf(-1f, 1f)) {
+            val gx = side * 1.38f
+            fBox(gx, 1.38f, -0.10f, 0.04f, 0.92f, 3.42f, floatArrayOf(0.84f, 0.93f, 0.98f, 0.24f), spec = 0.8f, emit = 0.16f)
+        }
+        GLES20.glDisable(GLES20.GL_BLEND)
+
+        // 5. Real Interior Saloon Seating (Port & Starboard Navy-Cushioned Wooden Benches)
+        for (side in floatArrayOf(-1f, 1f)) {
+            val sx = side * 0.92f
+            fBox(sx, 0.66f, 0.05f, 0.56f, 0.11f, 2.55f, teakDark, spec = 0.18f)
+            fBox(sx, 0.72f, 0.05f, 0.48f, 0.05f, 2.48f, cushionNavy, spec = 0.12f)
+            fBox(sx + side * 0.26f, 0.96f, 0.05f, 0.08f, 0.46f, 2.52f, teakCol, spec = 0.18f)
+            for (end in floatArrayOf(-1.05f, 0f, 1.05f)) {
+                fBox(sx, 0.49f, 0.05f + end, 0.46f, 0.28f, 0.08f, whiteMat, spec = 0.3f)
+            }
+        }
+        // Small interior window-side tea table beside the player's saloon seat
+        fBox(0.40f, 0.64f, 0.45f, 0.38f, 0.05f, 0.50f, teakCol, spec = 0.22f)
+        fCyl(0.40f, 0.49f, 0.45f, 0.07f, 0.28f, 0.07f, metalCol, spec = 0.7f)
+
+        // Cozy interior Çay Ocağı (Tea Counter) with brass samovar at rear port corner
+        fBox(-0.78f, 0.74f, -1.42f, 0.88f, 0.76f, 0.58f, teakDark, spec = 0.2f)
+        fBox(-0.78f, 1.13f, -1.42f, 0.94f, 0.06f, 0.64f, whiteMat, spec = 0.4f)
+        fCyl(-0.72f, 1.32f, -1.42f, 0.26f, 0.36f, 0.26f, goldMat, spec = 0.8f, emit = 0.12f)
+        fCyl(-0.72f, 1.54f, -1.42f, 0.14f, 0.12f, 0.14f, metalCol, spec = 0.85f)
+        fBox(-0.98f, 1.24f, -1.36f, 0.14f, 0.18f, 0.14f, warmLamp, spec = 0.3f, emit = 0.65f)
+
+        // Stern open observation bench facing the wake
+        fBox(0f, 0.66f, -3.55f, 1.90f, 0.11f, 0.48f, teakDark, spec = 0.18f)
+        fBox(0f, 0.72f, -3.55f, 1.82f, 0.045f, 0.42f, cushionNavy, spec = 0.12f)
+
+        // 6. Saloon Roof (cut away when player sits inside SALOON so benches & tea counter stay crystal clear!)
+        if (!cutawayRoof) {
+            fBox(0f, 1.96f, -0.10f, width * 0.94f, 0.14f, 3.82f, deckCream, spec = 0.42f)
+            // Warm cabin ceiling strip light glow visible from outside
+            fBox(0f, 1.88f, 0.0f, 0.30f, 0.04f, 2.80f, warmLamp, spec = 0.2f, emit = 0.52f)
+            // Upper observation deck brass rails
+            for (side in floatArrayOf(-1f, 1f)) {
+                fBox(side * (width * 0.44f), 2.16f, -0.10f, 0.05f, 0.26f, 3.66f, goldMat, spec = 0.65f)
+            }
+        } else {
+            // Keep only the slim aft roof band directly under the funnel
+            fBox(0f, 1.96f, -1.35f, width * 0.92f, 0.12f, 1.32f, deckCream, spec = 0.42f)
+            // Warm rim lighting inside saloon walls
+            fBox(0f, 1.82f, -1.35f, 1.8f, 0.04f, 0.14f, warmLamp, spec = 0.2f, emit = 0.6f)
+        }
+
+        // 7. Iconic Şehir Hatları Yellow & Black Funnel — mounted far AFT on the cabin roof (never over the player!)
+        val funnelZ = -1.32f
+        fCyl(0f, 2.48f, funnelZ, 0.62f, 0.92f, 0.62f, roadLineCol, spec = 0.32f)
+        fCyl(0f, 2.92f, funnelZ, 0.64f, 0.20f, 0.64f, blackMat, spec = 0.22f)
+        for (s in 0..2) {
+            val p = (timeSec * 0.9f + s * 0.33f) % 1f
+            val sx = v.x + fwdX * (funnelZ - p * 1.6f)
+            val sz = v.z + fwdZ * (funnelZ - p * 1.6f)
+            val sy = yBase + 3.16f + p * 1.45f
+            val r = 0.24f + p * 0.42f
+            shader.drawMesh(
+                meshes.sphere, vpMatrix,
+                shader.buildModelMatrix(sx, sy, sz, sx = r, sy = r * 0.78f, sz = r),
+                floatArrayOf(0.95f, 0.96f, 0.98f, 1f), specular = 0.05f, emission = 0.12f
+            )
+        }
+
+        // 8. Turkish Tea Glass (İnce Belli) & Golden Simit served beside the active seat!
+        if (teaSimitServed) {
+            val tx = if (activeSeatArea == FerrySeatArea.OPEN_DECK) 0.84f else 0.40f
+            val tz = if (activeSeatArea == FerrySeatArea.OPEN_DECK) 1.98f else 0.45f
+            // Small white saucer + glowing red-amber tulip tea glass
+            fCyl(tx - 0.08f, 0.685f, tz, 0.16f, 0.02f, 0.16f, whiteMat, spec = 0.5f)
+            fCyl(tx - 0.08f, 0.75f, tz, 0.08f, 0.11f, 0.08f, teaRed, spec = 0.7f, emit = 0.2f)
+            // Golden sesame simit ring beside the tea
+            fCyl(tx + 0.09f, 0.695f, tz + 0.02f, 0.19f, 0.045f, 0.19f, simitGold, spec = 0.12f)
+            fCyl(tx + 0.09f, 0.702f, tz + 0.02f, 0.08f, 0.05f, 0.08f, teakCol, spec = 0.1f)
+        }
+
+        // 9. Foamy wake trail behind moving ferry
+        if (v.currentSpeed > 0.4f) {
+            for (w in 1..3) {
+                val distBack = 5.1f + w * 2.2f + (timeSec * 1.5f % 1.2f)
+                val wx = v.x - fwdX * distBack
+                val wz = v.z - fwdZ * distBack
+                val ww = width * (0.72f + w * 0.25f)
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(wx, -0.06f, wz, rotYDeg = rotY, sx = ww, sy = 0.05f, sz = 1.1f),
+                    floatArrayOf(0.84f, 0.94f, 0.98f, 1f), specular = 0.25f, emission = 0.12f
+                )
+            }
+        }
+
+        // 10. Lowering wooden boarding ramp when docked/boarding
+        if (v.rampOpen > 0.05f) {
+            val rampLen = 2.4f * v.rampOpen
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(v.x, yBase + 0.14f, v.z - 2.6f - rampLen * 0.5f, sx = 1.32f, sy = 0.12f, sz = rampLen),
+                woodLight, specular = 0.15f
+            )
         }
     }
 

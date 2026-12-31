@@ -1092,6 +1092,11 @@ enum class FerryRoute(
     BESIKTAS("Beşiktaş", "Beşiktaş İskelesi", 18.0f, 56.0f, 45L, 24f)
 }
 
+enum class FerrySeatArea(val label: String) {
+    OPEN_DECK("Açık Güverte"),
+    SALOON("İç Salon")
+}
+
 data class ActiveVehicleSession(
     val vehicleId: Int,
     val kind: VehicleKind,
@@ -1104,6 +1109,7 @@ data class ActiveVehicleSession(
     val ferryPhase: FerryPhase? = null,
     val ferryRoute: FerryRoute? = null,
     val ferryProgress: Float = 0f,
+    val ferrySeatArea: FerrySeatArea = FerrySeatArea.OPEN_DECK,
     val teaSimitEnjoyed: Boolean = false,
     val statusText: String = "",
     val taxiMeterFare: Long = 0L

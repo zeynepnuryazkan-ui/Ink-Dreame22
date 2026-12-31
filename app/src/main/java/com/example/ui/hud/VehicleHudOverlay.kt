@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Chair
+import androidx.compose.material.icons.rounded.Deck
 import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.ExitToApp
@@ -57,6 +59,7 @@ import com.example.data.model.ActiveVehicleSession
 import com.example.data.model.DistrictVenue
 import com.example.data.model.FerryPhase
 import com.example.data.model.FerryRoute
+import com.example.data.model.FerrySeatArea
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehiclePrompt
 import com.example.ui.theme.BrassGold
@@ -123,6 +126,7 @@ fun ActiveVehicleHud(
     onHonkOrWhistle: () -> Unit,
     onAutoDriveTo: (DistrictVenue) -> Unit,
     onSelectFerryRoute: (FerryRoute) -> Unit,
+    onSelectFerrySeatArea: (FerrySeatArea) -> Unit = {},
     onStartFerryNow: () -> Unit,
     onEnjoyTeaSimit: () -> Unit,
     onExitVehicle: () -> Unit,
@@ -133,6 +137,7 @@ fun ActiveVehicleHud(
             session = session,
             onHonkOrWhistle = onHonkOrWhistle,
             onSelectRoute = onSelectFerryRoute,
+            onSelectSeatArea = onSelectFerrySeatArea,
             onStartNow = onStartFerryNow,
             onEnjoyTeaSimit = onEnjoyTeaSimit,
             onExit = onExitVehicle,
@@ -402,6 +407,7 @@ private fun FerryDeckHud(
     session: ActiveVehicleSession,
     onHonkOrWhistle: () -> Unit,
     onSelectRoute: (FerryRoute) -> Unit,
+    onSelectSeatArea: (FerrySeatArea) -> Unit = {},
     onStartNow: () -> Unit,
     onEnjoyTeaSimit: () -> Unit,
     onExit: () -> Unit,
@@ -506,6 +512,22 @@ private fun FerryDeckHud(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                DriveTogglePill(
+                    icon = Icons.Rounded.Deck,
+                    label = FerrySeatArea.OPEN_DECK.label,
+                    active = session.ferrySeatArea == FerrySeatArea.OPEN_DECK,
+                    activeColor = MarmaraTeal,
+                    testTag = "ferry_seat_open_deck_button",
+                    onClick = { onSelectSeatArea(FerrySeatArea.OPEN_DECK) }
+                )
+                DriveTogglePill(
+                    icon = Icons.Rounded.Chair,
+                    label = FerrySeatArea.SALOON.label,
+                    active = session.ferrySeatArea == FerrySeatArea.SALOON,
+                    activeColor = MarmaraTeal,
+                    testTag = "ferry_seat_saloon_button",
+                    onClick = { onSelectSeatArea(FerrySeatArea.SALOON) }
+                )
                 DriveTogglePill(
                     icon = Icons.Rounded.LocalCafe,
                     label = if (session.teaSimitEnjoyed) "Çay İçildi" else "Çay & Simit (+İlham)",

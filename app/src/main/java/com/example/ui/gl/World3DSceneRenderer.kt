@@ -5,6 +5,7 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.data.model.CameraMode
 import com.example.data.model.DistrictVenue
+import com.example.data.model.FerrySeatArea
 import com.example.data.model.HOME_GRID_COLS
 import com.example.data.model.HOME_GRID_ROWS
 import com.example.data.model.HOME_LOT_CENTER_X
@@ -73,7 +74,9 @@ data class WorldRenderSnapshot(
     val activeVehicleId: Int? = null,
     val activeVehicleKind: VehicleKind? = null,
     val activeVehicleBob: Float = 0f,
-    val specialDay: SpecialDayTheme = SpecialDayTheme.NONE
+    val specialDay: SpecialDayTheme = SpecialDayTheme.NONE,
+    val ferrySeatArea: FerrySeatArea = FerrySeatArea.OPEN_DECK,
+    val ferryTeaSimitServed: Boolean = false
 )
 
 sealed interface RayPickResult {
@@ -136,7 +139,8 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         val targetX = if (snap.isBuildMode) HOME_LOT_CENTER_X else snap.playerX + waveSwayX
         val targetY = when {
             snap.isBuildMode -> 0.5f
-            onFerry -> 2.1f + snap.activeVehicleBob
+            onFerry && snap.ferrySeatArea == FerrySeatArea.SALOON -> 1.32f + snap.activeVehicleBob
+            onFerry -> 1.48f + snap.activeVehicleBob
             inCar -> 1.1f
             snap.cameraMode == CameraMode.CLOSEUP -> 1.35f
             else -> 1.05f
@@ -145,13 +149,15 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
 
         val baseDist = when {
             snap.isBuildMode -> 19.5f
-            onFerry -> 16.5f
+            onFerry && snap.ferrySeatArea == FerrySeatArea.SALOON -> 10.6f
+            onFerry -> 12.2f
             inCar -> 11.2f
             else -> snap.cameraMode.defaultDistance
         }
         val dist = (baseDist / snap.cameraZoom.coerceIn(0.45f, 2.4f)).coerceIn(3.4f, 44f)
         val basePitch = when {
-            onFerry -> 0.34f
+            onFerry && snap.ferrySeatArea == FerrySeatArea.SALOON -> 0.56f
+            onFerry -> 0.30f
             inCar -> 0.36f
             else -> snap.cameraMode.pitchRad
         }
@@ -182,7 +188,15 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         )
 
         // 1. Open world city, bay, beach, streets, venues, Galata Tower, trees, vehicles & street cats
-        envRenderer.drawEnvironment(vpMatrix, snap.vehicles, snap.cats, snap.timeSec, snap.specialDay)
+        envRenderer.drawEnvironment(
+            vpMatrix = vpMatrix,
+            vehicles = snap.vehicles,
+            cats = snap.cats,
+            timeSec = snap.timeSec,
+            specialDay = snap.specialDay,
+            activeFerrySeatArea = snap.ferrySeatArea,
+            ferryTeaSimitServed = snap.ferryTeaSimitServed
+        )
 
         // 2. Player's 10x8 Sims 4 lot, floor tiles, walls, doors, windows
         val floorStyle = HomeFloorStyle.entries.firstOrNull { it.name == snap.profile.homeFloorStyle } ?: HomeFloorStyle.OAK_PARQUET
@@ -302,7 +316,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         if (!snap.isBuildMode && !inCarCabin) {
             val p = snap.profile
             val playerAppear = p.toAppearanceParams()
-            val playerY = if (snap.activeVehicleKind == VehicleKind.FERRY) 1.88f + snap.activeVehicleBob else 0.05f
+            val playerY = if (snap.activeVehicleKind == VehicleKind.FERRY) 0.72f + snap.activeVehicleBob else 0.05f
             simRenderer.drawSim(
                 vpMatrix = vpMatrix,
                 x = snap.playerX,
