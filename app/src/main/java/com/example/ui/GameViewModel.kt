@@ -284,9 +284,9 @@ class GameViewModel(
         lanPlayersFlow
     ) { local, remote, lanPeers ->
         val merged = LinkedHashMap<String, PlayerPresence>()
-        remote.forEach { if (it.userId.isNotBlank()) merged[it.userId] = it }
-        lanPeers.forEach { if (it.userId.isNotBlank() && !merged.containsKey(it.userId)) merged[it.userId] = it }
-        local.forEach { if (it.userId.isNotBlank() && !merged.containsKey(it.userId)) merged[it.userId] = it }
+        remote.forEach { if (it.userId.isNotBlank() && it.userId != currentUserId) merged[it.userId] = it }
+        lanPeers.forEach { if (it.userId.isNotBlank() && it.userId != currentUserId && !merged.containsKey(it.userId)) merged[it.userId] = it }
+        local.forEach { if (it.userId.isNotBlank() && it.userId != currentUserId && !merged.containsKey(it.userId)) merged[it.userId] = it }
         merged.values.toList()
     }
         .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }

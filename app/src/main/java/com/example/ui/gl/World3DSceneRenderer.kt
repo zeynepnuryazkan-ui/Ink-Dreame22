@@ -270,7 +270,10 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
 
         // 4b. Live Other Writers & Players in Istanbul (Real-time 3D Presence)
         for (other in snap.onlineOthers) {
-            if (other.userId == snap.profile.userId || other.userId.startsWith("npc_")) continue
+            if (other.userId == snap.profile.userId ||
+                other.userId.trim().equals(snap.profile.userId.trim(), ignoreCase = true) ||
+                other.userId.startsWith("npc_") ||
+                (abs(other.posX - snap.playerX) < 0.15f && abs(other.posZ - snap.playerZ) < 0.15f)) continue
             val otherAppear = other.toAppearanceParams()
             simRenderer.drawSim(
                 vpMatrix = vpMatrix,
