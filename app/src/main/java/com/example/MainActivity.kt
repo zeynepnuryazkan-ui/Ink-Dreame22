@@ -37,7 +37,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.credentials.CredentialManager
 import com.example.auth.AuthScreen
+import com.example.auth.signOutGoogleAndClearCredentials
 import com.example.data.local.LocalAccountEntity
 import com.example.data.local.LocalInkDreamsRepository
 import com.example.data.model.GenderIdentity
@@ -111,16 +113,22 @@ private fun InkDreamsAppRoot() {
                 lanManager = lanManager,
                 currentUserId = uid,
                 onSignOut = {
-                    scope.launch {
-                        lanManager.stop()
-                        cloudRepository?.let { cloud ->
-                            runCatching { cloud.setOffline(uid) }
+                    val credentialManager = CredentialManager.create(context)
+                    signOutGoogleAndClearCredentials(
+                        credentialManager = credentialManager,
+                        scope = scope,
+                        beforeSignOut = {
+                            lanManager.stop()
+                            cloudRepository?.let { cloud ->
+                                runCatching { cloud.setOffline(uid) }
+                            }
+                        },
+                        onSignOutComplete = {
+                            scope.launch {
+                                repository.signOut()
+                            }
                         }
-                        if (runCatching { Firebase.auth.currentUser?.uid == uid }.getOrDefault(false)) {
-                            runCatching { Firebase.auth.signOut() }
-                        }
-                        repository.signOut()
-                    }
+                    )
                 }
             )
         }

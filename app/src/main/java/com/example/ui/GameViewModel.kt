@@ -5257,7 +5257,8 @@ class GameViewModel(
 
     fun selectSpecialDayOverride(theme: SpecialDayTheme?) {
         _specialDayOverride.value = theme
-        val effective = activeSpecialDay.value
+        val hasSpouse = (profileState.value as? ProfileUiState.Ready)?.profile?.spouseName?.isNotBlank() == true
+        val effective = theme ?: detectSpecialDayForDate(simDay = _simDay.value, hasSpouse = hasSpouse)
         val label = when {
             theme == null -> "Otomatik takvim modu: ${effective.shortLabel}"
             theme == SpecialDayTheme.NONE -> "Özel gün süslemeleri kapatıldı."

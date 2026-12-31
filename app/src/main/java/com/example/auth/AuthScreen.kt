@@ -170,8 +170,12 @@ fun onGoogleSignInClicked(
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 val authRes = Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                val uid = authRes.user?.uid ?: "usr_google_${System.currentTimeMillis()}"
-                onAuthSuccess(uid)
+                val uid = authRes.user?.uid?.takeIf { it.isNotBlank() }
+                if (uid == null) {
+                    onAuthError("Google oturum kimliği alınamadı. Lütfen tekrar dene.")
+                } else {
+                    onAuthSuccess(uid)
+                }
             } else {
                 onAuthError("Beklenmeyen kimlik bilgisi türü.")
             }
