@@ -3997,6 +3997,64 @@ class GameViewModel(
         }
     }
 
+    fun sendFriendRequestByCode(rawQuery: String, onResult: (Result<String>) -> Unit) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: run {
+            onResult(Result.failure(IllegalStateException("Profil henüz hazır değil.")))
+            return
+        }
+        val query = rawQuery.trim()
+        if (query.isEmpty()) {
+            onResult(Result.failure(IllegalArgumentException("Lütfen bir yazar kodu veya mahlas gir.")))
+            return
+        }
+        if (query.equals(currentUserId, ignoreCase = true) || query.equals(profile.penName, ignoreCase = true)) {
+            onResult(Result.failure(IllegalArgumentException("Kendini arkadaş olarak ekleyemezsin.")))
+            return
+        }
+        viewModelScope.launch {
+            val localMatch = onlinePlayers.value.firstOrNull {
+                it.userId != currentUserId &&
+                    (it.userId.equals(query, ignoreCase = true) || it.penName.equals(query, ignoreCase = true))
+            }
+            val resolvedTarget: PlayerPresence? = localMatch ?: run {
+                val cloud = cloudRepository
+                if (cloud == null) null
+                else cloud.findOnlinePlayerByUid(query).getOrNull()
+            }
+            if (resolvedTarget == null) {
+                onResult(
+                    Result.failure(
+                        IllegalStateException(
+                            if (cloudRepository == null) {
+                                "Bu mahlas şu an listede yok. Farklı şehirlerden kodla eklemek için Google ile giriş yap."
+                            } else {
+                                "Bu yazar şu an çevrimiçi görünmüyor. Arkadaşının oyuna girdiğinden emin olup kodu kontrol et."
+                            }
+                        )
+                    )
+                )
+                return@launch
+            }
+            val res = repository.createSocialEvent(
+                fromUid = currentUserId,
+                fromName = profile.penName,
+                toUid = resolvedTarget.userId,
+                toName = resolvedTarget.penName,
+                eventType = "FRIEND_REQUEST",
+                note = "Kadıköy–Moda'da kalem arkadaşı olmak ister misin?"
+            )
+            res.onSuccess { ev ->
+                lanManager?.broadcastSocialEvent(ev)
+                cloudRepository?.sendSocialEvent(ev)
+                val msg = "${resolvedTarget.penName} yazarına arkadaşlık isteği gönderildi!"
+                showToast(msg, "#2F6E7E")
+                onResult(Result.success(msg))
+            }.onFailure { err ->
+                onResult(Result.failure(err))
+            }
+        }
+    }
+
     fun buyCoffeeFor(target: PlayerPresence) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
         if (profile.money < 90L) {

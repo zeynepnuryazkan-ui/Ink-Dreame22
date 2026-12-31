@@ -88,6 +88,9 @@ fun SocialSheet(
     onClose: () -> Unit,
     onSendChat: (String) -> Unit,
     onSendFriendRequest: (PlayerPresence) -> Unit,
+    onSendFriendRequestByCode: (String, (Result<String>) -> Unit) -> Unit = { _, cb ->
+        cb(Result.failure(IllegalStateException("Çevrimiçi ekleme şu an kullanılamıyor.")))
+    },
     onBuyCoffee: (PlayerPresence) -> Unit,
     onSendMarriageProposal: (target: PlayerPresence, ringName: String, venueName: String, note: String) -> Unit,
     onRespondEvent: (SocialEvent, Boolean) -> Unit
@@ -101,8 +104,11 @@ fun SocialSheet(
     var showNetworkSetup by remember { mutableStateOf(false) }
     var manualAddress by remember { mutableStateOf("") }
     var networkFeedback by remember { mutableStateOf<String?>(null) }
+    var onlyRealPlayers by remember { mutableStateOf(false) }
 
     val others = onlinePlayers.filter { it.userId != profile.userId }
+    val realPlayerCount = others.count { !it.userId.startsWith("npc_") }
+    val displayedPlayers = if (onlyRealPlayers) others.filter { !it.userId.startsWith("npc_") } else others
     val pendingIncoming = socialEvents.filter { it.toUid == profile.userId && it.status == "PENDING" }
     val friends = socialEvents.filter { it.eventType == "FRIEND_REQUEST" && it.status == "ACCEPTED" }
     val ownedRingObj = RING_OPTIONS.firstOrNull { it.name == profile.ownedRing || it.id == profile.ownedRing }
@@ -234,6 +240,12 @@ fun SocialSheet(
                                 color = InkNavy
                             )
                         }
+                    }
+                    if (isCloudConnected) {
+                        CloudWriterInviteCard(
+                            writerCode = profile.userId,
+                            penName = profile.penName
+                        )
                     }
                 }
             }
@@ -376,7 +388,32 @@ fun SocialSheet(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        if (others.isEmpty()) {
+                        item(key = "add_friend_by_code") {
+                            AddFriendByCodeCard(
+                                isCloudConnected = isCloudConnected,
+                                onSendFriendRequestByCode = onSendFriendRequestByCode
+                            )
+                        }
+                        item(key = "player_filter_row") {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                FilterChip(
+                                    selected = !onlyRealPlayers,
+                                    onClick = { onlyRealPlayers = false },
+                                    label = { Text("Tümü (${others.size})") },
+                                    modifier = Modifier.testTag("filter_all_players_chip")
+                                )
+                                FilterChip(
+                                    selected = onlyRealPlayers,
+                                    onClick = { onlyRealPlayers = true },
+                                    label = { Text("Gerçek Oyuncular ($realPlayerCount)") },
+                                    modifier = Modifier.testTag("filter_real_players_chip")
+                                )
+                            }
+                        }
+                        if (displayedPlayers.isEmpty()) {
                             item {
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
@@ -385,7 +422,11 @@ fun SocialSheet(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
-                                        "Şu an Kadıköy–Moda'da başka yazar görünmüyor. Birazdan sokaktaki yazarlar burada ve 3D dünyada belirecek.",
+                                        if (onlyRealPlayers) {
+                                            "Şu an başka çevrimiçi gerçek oyuncu görünmüyor. Üstten Davet Paylaş'a basıp arkadaşını çağırabilir veya yazar kodunu girebilirsin."
+                                        } else {
+                                            "Şu an Kadıköy–Moda'da başka yazar görünmüyor. Birazdan sokaktaki yazarlar burada ve 3D dünyada belirecek."
+                                        },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = InkMuted,
                                         modifier = Modifier.padding(18.dp)
@@ -393,7 +434,7 @@ fun SocialSheet(
                                 }
                             }
                         } else {
-                            items(others, key = { it.userId }) { player ->
+                            items(displayedPlayers, key = { it.userId }) { player ->
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
                                     color = SurfaceWhite,

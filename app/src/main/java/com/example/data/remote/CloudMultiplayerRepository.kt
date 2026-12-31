@@ -762,6 +762,26 @@ class CloudMultiplayerRepository(
         }
     }
 
+    suspend fun findOnlinePlayerByUid(targetUid: String): Result<PlayerPresence?> {
+        val cleanUid = targetUid.trim()
+        if (cleanUid.isEmpty() || !cleanUid.matches(Regex("^[a-zA-Z0-9_\\-]{1,128}$"))) {
+            return Result.success(null)
+        }
+        val docPath = "presence/$cleanUid"
+        return try {
+            requireUserId()
+            val snap = db.collection("presence").document(cleanUid).get().await()
+            if (!snap.exists()) return Result.success(null)
+            val model = snap.toObject(CloudPresenceDoc::class.java)?.toModel()
+            Result.success(model?.takeIf { it.onlineActive && it.userId.isNotBlank() })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docPath)
+            Result.failure(e)
+        }
+    }
+
     private fun sanitizeDocId(raw: String): String =
         raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120).ifBlank { "doc_${System.currentTimeMillis()}" }
 

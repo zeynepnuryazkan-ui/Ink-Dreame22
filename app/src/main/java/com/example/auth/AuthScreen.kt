@@ -152,7 +152,11 @@ fun onGoogleSignInClicked(
         onAuthError("Google giriş ekranı başlatılamadı (Activity bulunamadı).")
         return
     }
-    if (FirebaseApp.getApps(context.applicationContext).isEmpty()) {
+    val appCtx = context.applicationContext
+    if (FirebaseApp.getApps(appCtx).isEmpty()) {
+        runCatching { FirebaseApp.initializeApp(appCtx) }
+    }
+    if (FirebaseApp.getApps(appCtx).isEmpty()) {
         onAuthError("Firebase yapılandırması eksik. Oyun içi yazar hesabı ile devam edebilirsiniz.")
         return
     }

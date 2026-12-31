@@ -852,6 +852,7 @@ fun GameWorldScreen(
                     onClose = viewModel::closePanel,
                     onSendChat = viewModel::sendChat,
                     onSendFriendRequest = viewModel::sendFriendRequest,
+                    onSendFriendRequestByCode = viewModel::sendFriendRequestByCode,
                     onBuyCoffee = viewModel::buyCoffeeFor,
                     onSendMarriageProposal = viewModel::sendMarriageProposal,
                     onRespondEvent = viewModel::respondToSocialEvent

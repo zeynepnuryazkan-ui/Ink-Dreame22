@@ -109,10 +109,17 @@ jobs:
           else:
               restored = False
               secret_json = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
-              if secret_json and is_valid_for_app(secret_json):
-                  gs_path.write_text(secret_json, encoding="utf-8")
-                  print("Restored matching app/google-services.json from GOOGLE_SERVICES_JSON secret")
-                  restored = True
+              if secret_json:
+                  if is_valid_for_app(secret_json):
+                      gs_path.write_text(secret_json, encoding="utf-8")
+                      print("Restored matching app/google-services.json from GOOGLE_SERVICES_JSON secret")
+                      restored = True
+                  else:
+                      try:
+                          json.loads(secret_json)
+                          print(f"::warning::GOOGLE_SERVICES_JSON secret is valid JSON, but does not contain package_name '{app_id}'")
+                      except Exception:
+                          print("::warning::GOOGLE_SERVICES_JSON secret is NOT valid JSON — paste the full JSON content of app/google-services.json (starting with '{'), not the file path")
               if not restored:
                   secret_b64 = os.environ.get("GOOGLE_SERVICES_JSON_BASE64", "").strip()
                   if secret_b64:
