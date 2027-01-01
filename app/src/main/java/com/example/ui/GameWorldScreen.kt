@@ -128,6 +128,7 @@ import com.example.ui.panels.ShowcaseSheet
 import com.example.ui.panels.SimsPieActionCard
 import com.example.ui.panels.SocialSheet
 import com.example.ui.panels.TrainTicketSheet
+import com.example.ui.panels.TravelNotebookSheet
 import com.example.ui.panels.VisualNovelSheet
 import com.example.ui.panels.WritingDeskOverlay
 import com.example.ui.creator.CharacterCreatorScreen
@@ -341,6 +342,25 @@ fun GameWorldScreen(
                                         Spacer(modifier = Modifier.width(5.dp))
                                         Text("Ekspres Gar", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
                                     }
+                                }
+                            }
+
+                            Surface(
+                                onClick = viewModel::openTravelNotebook,
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFF5D3E24),
+                                border = BorderStroke(1.2.dp, BrassGold),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("top_bar_travel_notebook_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.AutoStories, contentDescription = "Seyahat Defteri ve Kartpostallar", tint = BrassGold, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Seyahat Defteri", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -690,7 +710,8 @@ fun GameWorldScreen(
                                 onExplore = { viewModel.exploreForeignCityLandmark(foreignRoute) },
                                 onWriteCafe = { viewModel.writeAtForeignCityCafe(foreignRoute) },
                                 onOpenPublisher = viewModel::openForeignPublisherPanel,
-                                onBoardReturnTrain = { viewModel.reboardTrainForReturn(foreignRoute) }
+                                onBoardReturnTrain = { viewModel.reboardTrainForReturn(foreignRoute) },
+                                onOpenNotebook = viewModel::openTravelNotebook
                             )
                         }
                         dockedFerryRoute?.let { ferryRoute ->
@@ -1063,6 +1084,17 @@ fun GameWorldScreen(
                 TrainTicketSheet(
                     profile = profile,
                     onSelectRoute = viewModel::boardExpressTrain,
+                    onOpenTravelNotebook = viewModel::openTravelNotebook,
+                    onClose = viewModel::closePanel
+                )
+            }
+            ActivePanel.TRAVEL_NOTEBOOK -> {
+                TravelNotebookSheet(
+                    profile = profile,
+                    onSelectRouteToBoard = { route ->
+                        viewModel.closePanel()
+                        viewModel.boardExpressTrain(route)
+                    },
                     onClose = viewModel::closePanel
                 )
             }

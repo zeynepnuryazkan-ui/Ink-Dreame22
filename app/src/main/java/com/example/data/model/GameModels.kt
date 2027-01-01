@@ -823,7 +823,9 @@ val TURKISH_PUBLISHERS = listOf(
     PublisherHouse("Balkan Folio Press", "Balkan Edebiyatı & Çeviri Seçkisi", 45, 16, 28000, "Elena Petrova", "Sofya & Bükreş", "#3E6B5C"),
     PublisherHouse("Donau Literaturhaus", "Orta Avrupa Klasikleri & Deneme", 58, 18, 44000, "Lukas Weber", "Viyana & Budapeşte", "#8E5C3E"),
     PublisherHouse("Éditions Lumière Paris", "Dünya Edebiyatı & Ödüllü Roman", 68, 22, 68000, "Claire Moreau", "Paris & Milano", "#7C3E4F"),
-    PublisherHouse("Caucasus İpek Yolu Yayınları", "Doğu-Batı Köprüsü & Şehir Anıları", 50, 17, 34000, "Nino Beridze", "Tiflis & Bakü", "#2F6E7E")
+    PublisherHouse("Caucasus İpek Yolu Yayınları", "Doğu-Batı Köprüsü & Şehir Anıları", 50, 17, 34000, "Nino Beridze", "Tiflis & Bakü", "#2F6E7E"),
+    PublisherHouse("Éditions Hestia Athenai", "Ege & Akdeniz Klasikleri", 52, 17, 36000, "Nikos Kazantzakis Varisleri", "Selanik & Atina", "#2D5F8B"),
+    PublisherHouse("Edizioni Serenissima Roma", "İtalyan Rönesans & Sanat Romanı", 70, 22, 72000, "Matteo Rossi", "Venedik & Roma", "#8B3E2F")
 )
 
 data class RingOption(
@@ -1287,6 +1289,54 @@ enum class InternationalTrainRoute(
         publisherHouseName = "Caucasus İpek Yolu Yayınları",
         writingMultiplierLabel = "+%38 Kafkas İlhamı",
         accentHex = "#2F6E7E"
+    ),
+    ATHENS_THESSALONIKI(
+        cityTitle = "Selanik & Atina",
+        countryLabel = "Yunanistan",
+        countryCodes = "GR",
+        departureTerminal = "Sirkeci Garı (Ege Ekspresi)",
+        destinationStation = "Atina Larissa & Selanik Garı",
+        languageName = "Yunanca",
+        fare = 480L,
+        minReputation = 18,
+        voyageDurationSec = 17f,
+        landmarkName = "Akropolis & Parthenon Sütunları",
+        secondLandmarkName = "Selanik Beyaz Kule & Aristoteles",
+        literaryCafeName = "Café Taf & Plaka Yazarlar Kahvesi",
+        cafeTreatName = "Frappé & Sıcak Bougatsa",
+        cafeTreatPrice = 50L,
+        localThemeOptions = listOf(
+            "Antik Tiyatroda Trajedi ve Felsefe",
+            "Plaka Sokaklarında Zeytin ve Yasemin Kokusu",
+            "Beyaz Kule'den Ege Ufkuna Bakış"
+        ),
+        publisherHouseName = "Éditions Hestia Athenai",
+        writingMultiplierLabel = "+%35 Ege & Akdeniz İlhamı",
+        accentHex = "#2D5F8B"
+    ),
+    VENICE_ROME(
+        cityTitle = "Venedik & Roma",
+        countryLabel = "İtalya",
+        countryCodes = "IT",
+        departureTerminal = "Sirkeci Garı (Şark Ekspresi)",
+        destinationStation = "Venezia Santa Lucia & Roma Termini",
+        languageName = "İtalyanca",
+        fare = 980L,
+        minReputation = 45,
+        voyageDurationSec = 22f,
+        landmarkName = "San Marco Meydanı & Rialto Köprüsü",
+        secondLandmarkName = "Kolezyum & Pantheon Kemeri",
+        literaryCafeName = "Caffè Florian (1720)",
+        cafeTreatName = "Venedik Tiramisu & Ristretto",
+        cafeTreatPrice = 85L,
+        localThemeOptions = listOf(
+            "Büyük Kanal'da Gondol Melankolisi",
+            "Caffè Florian'da Lord Byron İzleri",
+            "Roma Mermerlerinde Tarih ve Sonsuzluk"
+        ),
+        publisherHouseName = "Edizioni Serenissima Roma",
+        writingMultiplierLabel = "+%55 İtalyan Rönesans İlhamı",
+        accentHex = "#8B3E2F"
     )
 }
 
@@ -1299,6 +1349,156 @@ data class ForeignStopPrompt(
     val route: InternationalTrainRoute,
     val kind: ForeignStopKind,
     val firstTimeVisit: Boolean
+)
+
+data class TravelPostcard(
+    val id: String,
+    val title: String,
+    val destinationSubtitle: String,
+    val countryOrRegion: String,
+    val landmarkHighlight: String,
+    val cafeHighlight: String,
+    val literaryQuote: String,
+    val accentHex: String,
+    val isInternational: Boolean,
+    val routeKey: String
+)
+
+val ALL_TRAVEL_POSTCARDS = listOf(
+    // 6 International Train Corridors
+    TravelPostcard(
+        id = "pc_paris_milan",
+        title = "Paris & Milano",
+        destinationSubtitle = "Gare de Lyon & Saint-Germain",
+        countryOrRegion = "Fransa · İtalya",
+        landmarkHighlight = "Eyfel Kulesi & Seine Bouquinistes",
+        cafeHighlight = "Café de Flore",
+        literaryQuote = "“Yağmur altında Seine kıyısında sahafları gezerken, her eski kitabın kokusu yeni bir romanın ilk cümlesi gibiydi.”",
+        accentHex = "#7C3E4F",
+        isInternational = true,
+        routeKey = "PARIS_MILAN"
+    ),
+    TravelPostcard(
+        id = "pc_venice_rome",
+        title = "Venedik & Roma",
+        destinationSubtitle = "Büyük Kanal & San Marco",
+        countryOrRegion = "İtalya",
+        landmarkHighlight = "Rialto Köprüsü & Kolezyum",
+        cafeHighlight = "Caffè Florian (1720)",
+        literaryQuote = "“Suların üstünde kayan siyah gondollar ve mermer sarayların fısıltısı, yazara zamanın ötesinde bir melankoli armağan eder.”",
+        accentHex = "#8B3E2F",
+        isInternational = true,
+        routeKey = "VENICE_ROME"
+    ),
+    TravelPostcard(
+        id = "pc_vienna_budapest",
+        title = "Viyana & Budapeşte",
+        destinationSubtitle = "Wien Hauptbahnhof & Tuna Kıyısı",
+        countryOrRegion = "Avusturya · Macaristan",
+        landmarkHighlight = "Devlet Operası & Balıkçı Tabyası",
+        cafeHighlight = "Café Central & New York Café",
+        literaryQuote = "“Geniş mermer masalarda kahve köpüğüyle düşünürken, Tuna Nehri iki eski başkentin kaderini birbirine düğümlüyordu.”",
+        accentHex = "#8E5C3E",
+        isInternational = true,
+        routeKey = "VIENNA_BUDAPEST"
+    ),
+    TravelPostcard(
+        id = "pc_athens_thessaloniki",
+        title = "Selanik & Atina",
+        destinationSubtitle = "Larissa Garı & Plaka Sokakları",
+        countryOrRegion = "Yunanistan",
+        landmarkHighlight = "Akropolis & Beyaz Kule",
+        cafeHighlight = "Café Taf & Plaka Kahvesi",
+        literaryQuote = "“Aristoteles ve Sokrates'in gölgeleri altında, Ege'den esen ılık rüzgâr insanın zihnindeki bütün tıkanıklıkları dağıtıyor.”",
+        accentHex = "#2D5F8B",
+        isInternational = true,
+        routeKey = "ATHENS_THESSALONIKI"
+    ),
+    TravelPostcard(
+        id = "pc_sofia_bucharest",
+        title = "Sofya & Bükreş",
+        destinationSubtitle = "Sarı Meydan & Küçük Paris",
+        countryOrRegion = "Bulgaristan · Romanya",
+        landmarkHighlight = "Aleksandr Nevski & Zafer Takı",
+        cafeHighlight = "Caru’ cu Bere (1879)",
+        literaryQuote = "“Sarı tuğlalı bulvarlar ve ahşap oymalı meyhane masaları, Balkanların içten hüznünü sayfalara taşıyor.”",
+        accentHex = "#3E6B5C",
+        isInternational = true,
+        routeKey = "SOFIA_BUCHAREST"
+    ),
+    TravelPostcard(
+        id = "pc_tbilisi_baku",
+        title = "Tiflis & Bakü",
+        destinationSubtitle = "Kura Nehri & Hazar Kıyısı",
+        countryOrRegion = "Gürcistan · Azerbaycan",
+        landmarkHighlight = "Narikala & Bakü Kız Kulesi",
+        cafeHighlight = "Café Littera (Yazarlar Evi)",
+        literaryQuote = "“Oymalı ahşap balkonların serinliğinde çay içerken, Kafkas dağlarının heybeti satırlara cesaret aşılıyor.”",
+        accentHex = "#2F6E7E",
+        isInternational = true,
+        routeKey = "TBILISI_BAKU"
+    ),
+    // 5 Istanbul Coastal Ferry Districts
+    TravelPostcard(
+        id = "pc_ferry_uskudar",
+        title = "Üsküdar & Salacak",
+        destinationSubtitle = "Marmara Sahil Şeridi",
+        countryOrRegion = "İstanbul",
+        landmarkHighlight = "Kız Kulesi & Mihrimah Sultan",
+        cafeHighlight = "Salacak Çay Bahçesi",
+        literaryQuote = "“Güneş Tarihi Yarımada'nın kubbeleri ardında batarken, martı sesleri Üsküdar vapurunun dalgalarına karışır.”",
+        accentHex = "#2A6E55",
+        isInternational = false,
+        routeKey = "USKUDAR"
+    ),
+    TravelPostcard(
+        id = "pc_ferry_eminonu",
+        title = "Eminönü & Babıâli",
+        destinationSubtitle = "Haliç Girişi",
+        countryOrRegion = "İstanbul",
+        landmarkHighlight = "Sirkeci Garı & Mısır Çarşısı",
+        cafeHighlight = "Babıâli Kıraathanesi",
+        literaryQuote = "“Babıâli yokuşundaki matbaa kokuları, asırlardır Türk edebiyatının kalbinin attığı yerdir.”",
+        accentHex = "#8A4E28",
+        isInternational = false,
+        routeKey = "EMINONU"
+    ),
+    TravelPostcard(
+        id = "pc_ferry_adalar",
+        title = "Büyükada & Çam Limanı",
+        destinationSubtitle = "Prens Adaları",
+        countryOrRegion = "İstanbul",
+        landmarkHighlight = "Tarihi İskele & Ahşap Köşkler",
+        cafeHighlight = "İskele Meydanı Çınaraltı",
+        literaryQuote = "“Faytonların yerini alan sessizlikte, çam kokuları ve deniz iyotu Sait Faik'in hikâyelerini anımsatır.”",
+        accentHex = "#3B7A8C",
+        isInternational = false,
+        routeKey = "ADALAR"
+    ),
+    TravelPostcard(
+        id = "pc_ferry_besiktas",
+        title = "Beşiktaş & Ihlamur",
+        destinationSubtitle = "Boğaziçi Başlangıcı",
+        countryOrRegion = "İstanbul",
+        landmarkHighlight = "Dolmabahçe Saat Kulesi & Meydan",
+        cafeHighlight = "Köy İçi Şairler Kahvesi",
+        literaryQuote = "“Boğaz'ın serin akıntısı rıhtıma vururken, çınarların gölgesinde genç şairler mısralarını tartışır.”",
+        accentHex = "#1B2A38",
+        isInternational = false,
+        routeKey = "BESIKTAS"
+    ),
+    TravelPostcard(
+        id = "pc_ferry_karakoy",
+        title = "Karaköy & Galata",
+        destinationSubtitle = "Tarihi Rıhtım",
+        countryOrRegion = "İstanbul",
+        landmarkHighlight = "Galata Kulesi & Kemankeş",
+        cafeHighlight = "Fransız Geçidi Edebi Kafe",
+        literaryQuote = "“Tarihi hanların kemerli gölgelerinde, Doğu ve Batı'nın kesiştiği yerde yazılan her satır gizem doludur.”",
+        accentHex = "#7C3E4F",
+        isInternational = false,
+        routeKey = "KARAKOY"
+    )
 )
 
 data class ActiveVehicleSession(

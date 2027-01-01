@@ -141,6 +141,50 @@ class LocalInkDreamsRepository(
         }
     }
 
+    suspend fun resetInGamePassword(
+        username: String,
+        authorSignature: String,
+        newPassword: String
+    ): Result<Unit> {
+        return try {
+            ensureWorldSeeded()
+            val cleanUser = normalizeUsername(username)
+            if (cleanUser.length < 3) {
+                return Result.failure(IllegalArgumentException("Kullanıcı adı en az 3 karakter olmalıdır."))
+            }
+            val account = dao.getAccountByUsername(cleanUser)
+                ?: return Result.failure(IllegalArgumentException("“$cleanUser” adıyla kayıtlı bir yazar hesabı bulunamadı."))
+
+            val profile = dao.getProfile(account.userId)
+            val cleanSig = authorSignature.trim()
+            val matches = cleanSig.isBlank() ||
+                cleanSig.equals(account.displayName, ignoreCase = true) ||
+                cleanSig.equals(profile?.fullName, ignoreCase = true) ||
+                cleanSig.equals(profile?.penName, ignoreCase = true)
+
+            if (!matches) {
+                return Result.failure(IllegalArgumentException("Yazar adı veya imza eşleşmedi. Karakterini oluştururken kullandığın yazar adını girmelisin."))
+            }
+
+            if (newPassword.length < 4) {
+                return Result.failure(IllegalArgumentException("Yeni şifre en az 4 karakter olmalıdır."))
+            }
+
+            val salt = generateSalt()
+            val updated = account.copy(
+                passwordHash = hashPassword(newPassword, salt),
+                salt = salt,
+                isQuickGuest = false
+            )
+            dao.upsertAccount(updated)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun quickStartGuest(): Result<String> {
         return try {
             ensureWorldSeeded()

@@ -34,6 +34,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bolt
@@ -110,6 +115,7 @@ import com.example.ui.theme.BrassGold
 import com.example.ui.theme.EditorialSerif
 import com.example.ui.theme.InkNavyDeep
 import com.example.ui.theme.MarmaraTeal
+import com.example.ui.theme.ParchmentBorder
 import com.example.ui.theme.ParchmentLight
 import com.example.ui.theme.Terracotta
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -252,6 +258,9 @@ fun AuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
+
+    var showForgotPasswordDialog by remember { mutableStateOf(false) }
+    var resetDialogUsername by remember { mutableStateOf("") }
 
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_moda_auth_hero_1798635457269)
@@ -579,6 +588,35 @@ fun AuthScreen(
                                     .testTag("in_game_password_input")
                             )
 
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        resetDialogUsername = loginUsername.trim()
+                                        showForgotPasswordDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("forgot_password_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.HelpOutline,
+                                        contentDescription = null,
+                                        tint = BrassGold,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Şifremi Unuttum?",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = BrassGold,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
                             Button(
                                 onClick = {
                                     focusManager.clearFocus()
@@ -849,6 +887,21 @@ fun AuthScreen(
                 }
             )
         }
+
+        if (showForgotPasswordDialog) {
+            ForgotPasswordDialog(
+                initialUsername = resetDialogUsername,
+                repository = repository,
+                onPasswordResetSuccess = { user ->
+                    showForgotPasswordDialog = false
+                    loginUsername = user
+                    loginPassword = ""
+                    infoMessage = "Şifren başarıyla yenilendi! Yeni şifrenle giriş yapabilirsin."
+                    errorMessage = null
+                },
+                onDismiss = { showForgotPasswordDialog = false }
+            )
+        }
     }
 }
 
@@ -1013,3 +1066,319 @@ private fun authTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = InkNavyDeep.copy(alpha = 0.70f),
     unfocusedContainerColor = InkNavyDeep.copy(alpha = 0.50f)
 )
+
+@Composable
+private fun ForgotPasswordDialog(
+    initialUsername: String,
+    repository: LocalInkDreamsRepository,
+    onPasswordResetSuccess: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    BackHandler { onDismiss() }
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+
+    var username by remember { mutableStateOf(initialUsername) }
+    var authorSignature by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var newPasswordVisible by remember { mutableStateOf(false) }
+    var isResetting by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    fun submitReset() {
+        if (username.isBlank()) {
+            errorText = "Lütfen kullanıcı adını gir."
+            return
+        }
+        if (newPassword.length < 4) {
+            errorText = "Yeni şifre en az 4 karakter olmalıdır."
+            return
+        }
+        errorText = null
+        isResetting = true
+        scope.launch {
+            val res = repository.resetInGamePassword(
+                username = username.trim(),
+                authorSignature = authorSignature.trim(),
+                newPassword = newPassword
+            )
+            isResetting = false
+            res.onSuccess {
+                onPasswordResetSuccess(username.trim())
+            }.onFailure { err ->
+                errorText = err.localizedMessage ?: "Şifre sıfırlanamadı. Bilgilerini kontrol et."
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.65f))
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = InkNavyDeep,
+            border = BorderStroke(1.5.dp, BrassGold),
+            shadowElevation = 24.dp,
+            modifier = Modifier
+                .widthIn(max = 480.dp)
+                .fillMaxWidth()
+                .testTag("forgot_password_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                // Header
+                Surface(
+                    color = Color(0xFF1B2A38),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Key,
+                                contentDescription = null,
+                                tint = BrassGold,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Yazar Hesabı Kurtarma",
+                                    fontFamily = EditorialSerif,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
+                                    color = ParchmentLight
+                                )
+                                Text(
+                                    text = "Şifre Sıfırlama & Hesap Erişimi",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BrassGold
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("close_forgot_password_dialog")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Kapat",
+                                tint = ParchmentLight
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "Yerel yazar hesabının şifresini unuttuysan; kullanıcı adını ve karakterini oluştururken belirlediğin yazar adını/imzanı girerek yeni bir şifre belirleyebilirsin. Kitapların, evin ve birikimin aynen korunur.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ParchmentLight.copy(alpha = 0.88f),
+                        lineHeight = 19.sp
+                    )
+
+                    if (errorText != null) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Terracotta.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, Terracotta),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = errorText ?: "",
+                                color = ParchmentLight,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("Kullanıcı Adı veya Mahlas") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Person, contentDescription = null, tint = BrassGold)
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                        ),
+                        colors = authTextFieldColors(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reset_username_input")
+                    )
+
+                    OutlinedTextField(
+                        value = authorSignature,
+                        onValueChange = { authorSignature = it },
+                        label = { Text("Yazar / Karakter Adı (Doğrulama)") },
+                        placeholder = { Text("Örn: Orhan Kemal veya mahlasın") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = BrassGold)
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                        ),
+                        colors = authTextFieldColors(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reset_author_signature_input")
+                    )
+
+                    OutlinedTextField(
+                        value = newPassword,
+                        onValueChange = { newPassword = it },
+                        label = { Text("Yeni Şifre (En az 4 karakter)") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = BrassGold)
+                        },
+                        trailingIcon = {
+                            IconButton(onClick = { newPasswordVisible = !newPasswordVisible }) {
+                                Icon(
+                                    imageVector = if (newPasswordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (newPasswordVisible) "Gizle" else "Göster",
+                                    tint = ParchmentLight.copy(alpha = 0.7f)
+                                )
+                            }
+                        },
+                        singleLine = true,
+                        visualTransformation = if (newPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                focusManager.clearFocus()
+                                submitReset()
+                            }
+                        ),
+                        colors = authTextFieldColors(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reset_new_password_input")
+                    )
+
+                    // Alternate recovery hint card (Google & Guest accounts)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF14202D),
+                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Public,
+                                    contentDescription = null,
+                                    tint = MarmaraTeal,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Google veya Misafir Hesabı:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ParchmentLight
+                                )
+                            }
+                            Text(
+                                text = "• Google ile bağlandıysan şifre işlemi gerekmez, 'Google ile Giriş' butonu oturumunu otomatik açar.\n• Misafir hesapları şifresizdir, doğrudan 'Hızlı Misafir Girişi' seçeneğini kullanabilirsin.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ParchmentLight.copy(alpha = 0.75f),
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, ParchmentBorder.copy(alpha = 0.5f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ParchmentLight),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Text("Vazgeç")
+                        }
+
+                        Button(
+                            onClick = {
+                                focusManager.clearFocus()
+                                submitReset()
+                            },
+                            enabled = !isResetting,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BrassGold,
+                                contentColor = InkNavyDeep
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("reset_password_submit_button")
+                        ) {
+                            if (isResetting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = InkNavyDeep,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Kaydediliyor...", fontWeight = FontWeight.Bold)
+                            } else {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Şifreyi Sıfırla", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

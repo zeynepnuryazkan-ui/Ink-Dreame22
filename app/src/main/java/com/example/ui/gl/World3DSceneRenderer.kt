@@ -700,6 +700,8 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 InternationalTrainRoute.VIENNA_BUDAPEST -> base.copy(r = (base.r + 0.06f).coerceAtMost(1f), g = (base.g + 0.03f).coerceAtMost(1f))
                 InternationalTrainRoute.SOFIA_BUCHAREST -> base.copy(g = (base.g + 0.05f).coerceAtMost(1f), b = (base.b + 0.04f).coerceAtMost(1f))
                 InternationalTrainRoute.TBILISI_BAKU -> base.copy(r = (base.r + 0.04f).coerceAtMost(1f), b = (base.b + 0.05f).coerceAtMost(1f))
+                InternationalTrainRoute.ATHENS_THESSALONIKI -> base.copy(r = (base.r + 0.05f).coerceAtMost(1f), g = (base.g + 0.04f).coerceAtMost(1f), b = (base.b + 0.08f).coerceAtMost(1f))
+                InternationalTrainRoute.VENICE_ROME -> base.copy(r = (base.r + 0.07f).coerceAtMost(1f), g = (base.g + 0.02f).coerceAtMost(1f), b = (base.b + 0.05f).coerceAtMost(1f))
             }
         }
         return when {

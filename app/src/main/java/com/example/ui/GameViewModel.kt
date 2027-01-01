@@ -153,7 +153,8 @@ enum class ActivePanel {
     CHARACTER_STUDIO,
     SPECIAL_DAYS,
     TRAIN_TICKET,
-    FOREIGN_PUBLISHER
+    FOREIGN_PUBLISHER,
+    TRAVEL_NOTEBOOK
 }
 
 enum class HudDrawerTab(val label: String) {
@@ -5045,7 +5046,9 @@ class GameViewModel(
         val ms = manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
         val inspBonus = when (route) {
             InternationalTrainRoute.PARIS_MILAN -> 34
+            InternationalTrainRoute.VENICE_ROME -> 32
             InternationalTrainRoute.VIENNA_BUDAPEST -> 28
+            InternationalTrainRoute.ATHENS_THESSALONIKI -> 26
             InternationalTrainRoute.TBILISI_BAKU -> 24
             InternationalTrainRoute.SOFIA_BUCHAREST -> 22
         }
@@ -5153,6 +5156,22 @@ class GameViewModel(
             TourWaypoint(0.0f, -75.8f, "Narikala Kalesi ve oymalı balkonlar...", 2.5f, 0f, -80.5f),
             TourWaypoint(13.4f, -76.0f, "Bakü Kız Kulesi (Qız Qalası) silüeti...", 2.0f, 14.8f, -79.2f)
         )
+        InternationalTrainRoute.ATHENS_THESSALONIKI -> listOf(
+            TourWaypoint(-13.2f, -75.6f, "Selanik Beyaz Kule kıyısında Ege rüzgârı...", 1.8f, -14.8f, -78.5f),
+            TourWaypoint(0.0f, -75.8f, "Akropolis & Parthenon mermer sütunları...", 2.5f, 0f, -80.8f),
+            TourWaypoint(13.5f, -75.8f, "Antik Agora ve Plaka sokakları inceleniyor...", 2.0f, 14.8f, -78.5f)
+        )
+        InternationalTrainRoute.VENICE_ROME -> listOf(
+            TourWaypoint(-13.2f, -75.6f, "Venedik Rialto Köprüsü ve Büyük Kanal gondolları...", 1.8f, -14.8f, -78.5f),
+            TourWaypoint(0.0f, -75.8f, "San Marco Meydanı ve Roma Kolezyumu kemerleri...", 2.5f, 0f, -80.8f),
+            TourWaypoint(13.5f, -75.8f, "Pantheon kubbesi ve mermer çeşmeler not ediliyor...", 2.0f, 14.8f, -78.5f)
+        )
+    }
+
+    fun openTravelNotebook() {
+        _worldTapTarget.value = null
+        _activeDrawer.value = HudDrawerTab.NONE
+        _activePanel.value = ActivePanel.TRAVEL_NOTEBOOK
     }
 
     fun exploreForeignCityLandmark(routeOverride: InternationalTrainRoute? = null) {

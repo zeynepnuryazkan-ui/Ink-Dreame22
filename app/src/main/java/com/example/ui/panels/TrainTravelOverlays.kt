@@ -86,6 +86,7 @@ import com.example.ui.world.parseHexColor
 fun TrainTicketSheet(
     profile: PlayerProfile,
     onSelectRoute: (InternationalTrainRoute) -> Unit,
+    onOpenTravelNotebook: () -> Unit = {},
     onClose: () -> Unit
 ) {
     BackHandler { onClose() }
@@ -173,12 +174,34 @@ fun TrainTicketSheet(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "Yazar Pasaportu (${visitedCodes.size}/${InternationalTrainRoute.entries.size} Ülke Damgası)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = InkNavy,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Yazar Pasaportu (${visitedCodes.size}/${InternationalTrainRoute.entries.size} Ülke Damgası)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = InkNavy,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Surface(
+                            onClick = onOpenTravelNotebook,
+                            shape = RoundedCornerShape(50),
+                            color = SurfaceWhite,
+                            border = BorderStroke(1.dp, BrassGold),
+                            modifier = Modifier.testTag("open_notebook_from_ticket_sheet")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = BrassGold, modifier = Modifier.size(13.dp))
+                                Text("Seyahat Defteri & Kartpostallar", style = MaterialTheme.typography.labelSmall, color = InkNavy, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -631,6 +654,7 @@ fun DockedForeignPlazaHud(
     onWriteCafe: () -> Unit,
     onOpenPublisher: () -> Unit,
     onBoardReturnTrain: () -> Unit,
+    onOpenNotebook: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accent = parseHexColor(route.accentHex, MarmaraTeal)
@@ -698,6 +722,14 @@ fun DockedForeignPlazaHud(
                     contentColor = ParchmentLight,
                     testTag = "plaza_cafe_button",
                     onClick = onWriteCafe
+                )
+                PlazaActionChip(
+                    icon = Icons.Rounded.AutoStories,
+                    label = "Seyahat Defterim",
+                    containerColor = ParchmentWarm,
+                    contentColor = InkNavyDeep,
+                    testTag = "plaza_notebook_button",
+                    onClick = onOpenNotebook
                 )
                 PlazaActionChip(
                     icon = Icons.Rounded.Train,

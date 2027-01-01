@@ -1392,6 +1392,8 @@ class FurnitureAndCity3DRenderer(
             InternationalTrainRoute.PARIS_MILAN -> floatArrayOf(0.48f, 0.49f, 0.52f, 1f)     // Parisian slate cobblestone
             InternationalTrainRoute.TBILISI_BAKU -> floatArrayOf(0.66f, 0.59f, 0.50f, 1f)    // Warm Caucasian tuff stone
             InternationalTrainRoute.VIENNA_BUDAPEST -> floatArrayOf(0.74f, 0.72f, 0.67f, 1f) // Imperial cream stone
+            InternationalTrainRoute.ATHENS_THESSALONIKI -> floatArrayOf(0.86f, 0.83f, 0.76f, 1f) // Sunlit Aegean marble stone
+            InternationalTrainRoute.VENICE_ROME -> floatArrayOf(0.70f, 0.65f, 0.60f, 1f)     // Istrian stone & Venetian paving
         }
         val creamStone = floatArrayOf(0.93f, 0.90f, 0.83f, 1f)
         val slateDark = floatArrayOf(0.24f, 0.27f, 0.33f, 1f)
@@ -1472,6 +1474,22 @@ class FurnitureAndCity3DRenderer(
                 // Café de Flore deep burgundy mansard roof + bistro lantern sign
                 shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-9.5f, 4.65f, -74.5f, sx = 6.6f, sy = 0.65f, sz = 5.2f), slateDark, specular = 0.3f)
                 shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-9.5f, 3.65f, -72.0f, sx = 4.6f, sy = 0.42f, sz = 0.16f), floatArrayOf(0.14f, 0.16f, 0.18f, 1f), specular = 0.4f)
+            }
+            InternationalTrainRoute.ATHENS_THESSALONIKI -> {
+                // Mediterranean Plaka cafe with Aegean blue awning & white stucco pergola
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-9.5f, 4.65f, -74.5f, sx = 6.6f, sy = 0.5f, sz = 5.2f), floatArrayOf(0.12f, 0.38f, 0.64f, 1f), specular = 0.35f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-9.5f, 3.4f, -71.8f, sx = 5.4f, sy = 0.85f, sz = 0.22f), floatArrayOf(0.16f, 0.45f, 0.72f, 1f), specular = 0.4f)
+                for (cx in floatArrayOf(-11.8f, -7.2f)) {
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(cx, 2.2f, -71.9f, sx = 0.32f, sy = 4.4f, sz = 0.32f), whiteMat, specular = 0.25f)
+                }
+            }
+            InternationalTrainRoute.VENICE_ROME -> {
+                // Caffè Florian Venetian baroque arcade & Murano glass warm lantern glow
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-9.5f, 4.7f, -74.5f, sx = 6.6f, sy = 0.65f, sz = 5.2f), floatArrayOf(0.55f, 0.22f, 0.18f, 1f), specular = 0.4f)
+                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(-9.5f, 3.2f, -71.9f, sx = 1.0f, sy = 1.0f, sz = 0.45f), warmGlow, specular = 0.95f, emission = 0.7f)
+                for (cx in floatArrayOf(-11.8f, -9.5f, -7.2f)) {
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(cx, 2.2f, -71.9f, sx = 0.34f, sy = 4.4f, sz = 0.34f), creamStone, specular = 0.3f)
+                }
             }
         }
         shader.drawMesh(
@@ -1589,6 +1607,53 @@ class FurnitureAndCity3DRenderer(
                 // Right side: Baku Old City Maiden Tower (Qız Qalası) cylindrical stone tower (+14.8, -78.8)
                 shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(14.8f, 3.4f, -78.8f, sx = 3.0f, sy = 6.8f, sz = 3.0f), floatArrayOf(0.84f, 0.74f, 0.56f, 1f), specular = 0.18f)
                 shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(14.8f, 6.9f, -78.8f, sx = 3.25f, sy = 0.45f, sz = 3.25f), floatArrayOf(0.72f, 0.62f, 0.46f, 1f), specular = 0.2f)
+            }
+            InternationalTrainRoute.ATHENS_THESSALONIKI -> {
+                // Center: Acropolis Parthenon temple colonnade & pediment (0, -80.8)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 0.6f, -80.8f, sx = 11.2f, sy = 1.2f, sz = 6.4f), creamStone, specular = 0.2f)
+                for (px in -4..4 step 2) {
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(px.toFloat(), 2.8f, -78.4f, sx = 0.46f, sy = 5.6f, sz = 0.46f), whiteMat, specular = 0.35f)
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(px.toFloat(), 2.8f, -83.2f, sx = 0.46f, sy = 5.6f, sz = 0.46f), whiteMat, specular = 0.35f)
+                }
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(0f, 6.4f, -78.4f, sx = 10.4f, sy = 1.6f, sz = 0.6f), creamStone, specular = 0.28f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 5.7f, -80.8f, sx = 10.8f, sy = 0.6f, sz = 6.0f), creamStone, specular = 0.25f)
+
+                // Left side: Thessaloniki White Tower (Lefkos Pyrgos) cylinder + battlements (-14.8, -78.5)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(-14.8f, 3.8f, -78.5f, sx = 3.6f, sy = 7.6f, sz = 3.6f), whiteMat, specular = 0.22f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(-14.8f, 7.8f, -78.5f, sx = 3.9f, sy = 0.6f, sz = 3.9f), creamStone, specular = 0.28f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(-14.8f, 8.8f, -78.5f, sx = 0.12f, sy = 1.8f, sz = 0.12f), metalCol)
+
+                // Right side: Ancient Agora Stoa colonnade & Mediterranean Olive Trees (+14.8, -78.5)
+                for (sx in listOf(13.0f, 14.8f, 16.6f)) {
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(sx, 2.2f, -78.5f, sx = 0.38f, sy = 4.4f, sz = 0.38f), whiteMat, specular = 0.3f)
+                }
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(14.8f, 4.6f, -78.5f, sx = 4.8f, sy = 0.5f, sz = 1.8f), creamStone, specular = 0.22f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(11.6f, 1.0f, -79.2f, sx = 0.3f, sy = 2.0f, sz = 0.3f), trunkCol)
+                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(11.6f, 2.4f, -79.2f, sx = 1.8f, sy = 1.6f, sz = 1.8f), floatArrayOf(0.36f, 0.48f, 0.32f, 1f))
+            }
+            InternationalTrainRoute.VENICE_ROME -> {
+                // Center: Roman Colosseum curved arches & St. Mark's Campanile tower (0, -80.8)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 3.2f, -80.8f, sx = 9.8f, sy = 6.4f, sz = 5.2f), floatArrayOf(0.78f, 0.72f, 0.62f, 1f), specular = 0.18f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(3.6f, 5.2f, -79.2f, sx = 2.2f, sy = 10.4f, sz = 2.2f), brickWarm, specular = 0.25f)
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(3.6f, 11.2f, -79.2f, sx = 2.5f, sy = 2.4f, sz = 2.5f), copperGreen, specular = 0.35f)
+                for (cx in -3..1 step 2) {
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(cx.toFloat(), 2.8f, -78.1f, sx = 0.4f, sy = 5.6f, sz = 0.4f), creamStone, specular = 0.25f)
+                }
+
+                // Left side: Venice Rialto Arched Bridge with Gondola on water strip (-14.8, -78.5)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-14.8f, 1.8f, -78.5f, sx = 5.2f, sy = 0.8f, sz = 2.8f), whiteMat, specular = 0.3f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-14.8f, 2.4f, -77.2f, sx = 5.2f, sy = 0.45f, sz = 0.18f), whiteMat)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-14.8f, 2.4f, -79.8f, sx = 5.2f, sy = 0.45f, sz = 0.18f), whiteMat)
+                // Gondola on water (-14.8, -82.4)
+                shader.drawMesh(meshes.capsule, vpMatrix, shader.buildModelMatrix(-14.8f, 0.25f, -82.4f, sx = 0.5f, sy = 3.6f, sz = 0.35f), blackMat, specular = 0.6f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(-14.8f, 0.7f, -80.6f, sx = 0.08f, sy = 0.7f, sz = 0.08f), goldMat, specular = 0.9f)
+
+                // Right side: Roman Pantheon Portico with classical bronze pediment (+14.8, -78.5)
+                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(14.8f, 4.4f, -80.2f, sx = 4.2f, sy = 3.6f, sz = 4.2f), floatArrayOf(0.55f, 0.52f, 0.48f, 1f), specular = 0.2f)
+                for (px in listOf(13.2f, 14.8f, 16.4f)) {
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(px, 2.2f, -78.0f, sx = 0.4f, sy = 4.4f, sz = 0.4f), creamStone, specular = 0.3f)
+                }
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(14.8f, 5.2f, -78.0f, sx = 4.8f, sy = 1.4f, sz = 0.5f), floatArrayOf(0.58f, 0.44f, 0.28f, 1f), specular = 0.45f)
             }
         }
 
