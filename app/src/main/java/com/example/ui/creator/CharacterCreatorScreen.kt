@@ -503,6 +503,20 @@ fun CharacterCreatorScreen(
                         }
                     }
 
+                    // Camera / Gallery Photo-to-3D Character Scanner
+                    PhotoCharacterScannerCard(
+                        currentAppear = appear,
+                        onApplyFeatures = { scannedAppear, detectedGender ->
+                            appear = scannedAppear
+                            gender = detectedGender
+                            clothingPreference = when (detectedGender) {
+                                GenderIdentity.MAN -> ClothingPreference.MASCULINE
+                                GenderIdentity.WOMAN -> ClothingPreference.FEMININE
+                                else -> ClothingPreference.EVERYTHING
+                            }
+                        }
+                    )
+
                     // Quick 3D Sims 4 Realistic Presets
                     StudioSectionTitle("Hazır 3D Karakter Şablonları")
                     Row(

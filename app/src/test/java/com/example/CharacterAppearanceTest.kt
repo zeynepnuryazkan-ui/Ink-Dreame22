@@ -194,4 +194,28 @@ class CharacterAppearanceTest {
             db.close()
         }
     }
+
+    @Test
+    fun `analyzePhotoToFeatures detects skin and hair tones from synthetic portrait bitmap`() {
+        val bmp = android.graphics.Bitmap.createBitmap(128, 128, android.graphics.Bitmap.Config.ARGB_8888)
+        // Paint skin color in center: #E4B490 (R:228, G:180, B:144)
+        for (y in 40..75) {
+            for (x in 45..85) {
+                bmp.setPixel(x, y, android.graphics.Color.rgb(228, 180, 144))
+            }
+        }
+        // Paint dark hair at top: #1B1717 (R:27, G:23, B:23)
+        for (y in 5..25) {
+            for (x in 25..105) {
+                bmp.setPixel(x, y, android.graphics.Color.rgb(27, 23, 23))
+            }
+        }
+
+        val features = com.example.ui.creator.analyzePhotoToFeatures(bmp)
+        assertNotNull(features.skinToneHex)
+        assertNotNull(features.hairColorHex)
+        assertEquals("#1B1717", features.hairColorHex)
+        assertEquals("#E4B490", features.skinToneHex)
+        assertTrue(features.summary.isNotBlank())
+    }
 }
