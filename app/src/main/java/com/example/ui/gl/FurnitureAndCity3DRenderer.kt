@@ -1387,57 +1387,100 @@ class FurnitureAndCity3DRenderer(
     ) {
         val cz = -72.0f
         val accent = GlMath.parseHexToRgba(route.accentHex)
-        val cobblestone = floatArrayOf(0.70f, 0.68f, 0.64f, 1f)
+        val cobblestone = when (route) {
+            InternationalTrainRoute.SOFIA_BUCHAREST -> floatArrayOf(0.76f, 0.67f, 0.44f, 1f) // Sofia Jalti Paveta yellow brick tone
+            InternationalTrainRoute.PARIS_MILAN -> floatArrayOf(0.48f, 0.49f, 0.52f, 1f)     // Parisian slate cobblestone
+            InternationalTrainRoute.TBILISI_BAKU -> floatArrayOf(0.66f, 0.59f, 0.50f, 1f)    // Warm Caucasian tuff stone
+            InternationalTrainRoute.VIENNA_BUDAPEST -> floatArrayOf(0.74f, 0.72f, 0.67f, 1f) // Imperial cream stone
+        }
         val creamStone = floatArrayOf(0.93f, 0.90f, 0.83f, 1f)
         val slateDark = floatArrayOf(0.24f, 0.27f, 0.33f, 1f)
         val warmGlow = floatArrayOf(1.0f, 0.86f, 0.56f, 1f)
+        val brickWarm = floatArrayOf(0.72f, 0.34f, 0.24f, 1f)
+        val parisGreen = floatArrayOf(0.14f, 0.38f, 0.28f, 1f)
+        val copperGreen = floatArrayOf(0.24f, 0.50f, 0.44f, 1f)
 
-        // European stone city ground & station plaza (-22..22, -88..-58)
+        // European / Caucasian city plaza ground (-25..25, -89..-57)
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, -0.22f, cz - 1f, sx = 48f, sy = 0.44f, sz = 32f),
-            cobblestone, specular = 0.08f
+            shader.buildModelMatrix(0f, -0.22f, cz - 1f, sx = 52f, sy = 0.44f, sz = 34f),
+            cobblestone, specular = 0.12f
         )
+        // Waterfront river / sea edge behind monuments (Seine, Danube, Kura/Caspian)
+        if (route != InternationalTrainRoute.SOFIA_BUCHAREST) {
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(0f, -0.25f, -88.5f, sx = 58f, sy = 0.32f, sz = 6.5f),
+                seaCol, specular = 0.55f
+            )
+        }
+
         // Foreign railway track bed & station platform at z = -66.2
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, -0.02f, -66.2f, sx = 54f, sy = 0.08f, sz = 3.0f),
+            shader.buildModelMatrix(0f, -0.02f, -66.2f, sx = 56f, sy = 0.08f, sz = 3.0f),
             floatArrayOf(0.32f, 0.29f, 0.26f, 1f), specular = 0.06f
         )
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, 0.05f, -65.55f, sx = 54f, sy = 0.06f, sz = 0.12f),
+            shader.buildModelMatrix(0f, 0.05f, -65.55f, sx = 56f, sy = 0.06f, sz = 0.12f),
             metalCol, specular = 0.7f
         )
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, 0.05f, -66.85f, sx = 54f, sy = 0.06f, sz = 0.12f),
+            shader.buildModelMatrix(0f, 0.05f, -66.85f, sx = 56f, sy = 0.06f, sz = 0.12f),
             metalCol, specular = 0.7f
         )
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, 0.20f, -69.5f, sx = 24f, sy = 0.38f, sz = 3.6f),
+            shader.buildModelMatrix(0f, 0.20f, -69.5f, sx = 28f, sy = 0.38f, sz = 3.6f),
             sidewalkCol, specular = 0.1f
         )
 
-        // Local Writers' Literary Café on the left (-9.5, -73.5)
+        // Literary Café Pavilion on the left (-9.5, -74.5) styled per country
+        val cafeWall = when (route) {
+            InternationalTrainRoute.SOFIA_BUCHAREST -> floatArrayOf(0.86f, 0.76f, 0.62f, 1f)
+            InternationalTrainRoute.TBILISI_BAKU -> floatArrayOf(0.95f, 0.90f, 0.80f, 1f)
+            else -> creamStone
+        }
         shader.drawMesh(
             meshes.cube, vpMatrix,
             shader.buildModelMatrix(-9.5f, 2.2f, -74.5f, sx = 6.2f, sy = 4.4f, sz = 4.8f),
-            creamStone, specular = 0.16f
+            cafeWall, specular = 0.16f
         )
+        // Country-specific Cafe roof / balcony / chandelier
+        when (route) {
+            InternationalTrainRoute.SOFIA_BUCHAREST -> {
+                // Neo-Gothic steep pitched gable roof + stained-glass amber window (Caru' cu Bere)
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(-9.5f, 5.2f, -74.5f, sx = 6.8f, sy = 1.9f, sz = 5.4f), brickWarm, specular = 0.25f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-9.5f, 2.3f, -72.05f, sx = 2.6f, sy = 1.8f, sz = 0.12f), warmGlow, specular = 0.6f, emission = 0.45f)
+            }
+            InternationalTrainRoute.TBILISI_BAKU -> {
+                // Carved turquoise wooden Art Nouveau balcony (Café Littera)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-9.5f, 4.6f, -74.5f, sx = 6.6f, sy = 0.55f, sz = 5.2f), brickWarm, specular = 0.25f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-9.5f, 3.3f, -71.7f, sx = 5.6f, sy = 0.95f, sz = 1.1f), floatArrayOf(0.18f, 0.58f, 0.64f, 1f), specular = 0.25f)
+            }
+            InternationalTrainRoute.VIENNA_BUDAPEST -> {
+                // Vaulted crystal chandelier window glow + imperial copper trim (Café Central / New York)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-9.5f, 4.65f, -74.5f, sx = 6.6f, sy = 0.6f, sz = 5.2f), copperGreen, specular = 0.35f)
+                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(-9.5f, 2.8f, -72.0f, sx = 1.1f, sy = 0.9f, sz = 0.4f), warmGlow, specular = 0.9f, emission = 0.6f)
+                for (colX in floatArrayOf(-11.8f, -7.2f)) {
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(colX, 2.2f, -71.9f, sx = 0.36f, sy = 4.4f, sz = 0.36f), whiteMat, specular = 0.3f)
+                }
+            }
+            InternationalTrainRoute.PARIS_MILAN -> {
+                // Café de Flore deep burgundy mansard roof + bistro lantern sign
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-9.5f, 4.65f, -74.5f, sx = 6.6f, sy = 0.65f, sz = 5.2f), slateDark, specular = 0.3f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-9.5f, 3.65f, -72.0f, sx = 4.6f, sy = 0.42f, sz = 0.16f), floatArrayOf(0.14f, 0.16f, 0.18f, 1f), specular = 0.4f)
+            }
+        }
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(-9.5f, 4.65f, -74.5f, sx = 6.6f, sy = 0.6f, sz = 5.2f),
-            accent, specular = 0.28f
+            shader.buildModelMatrix(-9.5f, 2.4f, -71.6f, sx = 5.4f, sy = 0.16f, sz = 1.6f),
+            accent, specular = 0.25f
         )
-        shader.drawMesh(
-            meshes.cube, vpMatrix,
-            shader.buildModelMatrix(-9.5f, 2.5f, -71.8f, sx = 5.2f, sy = 0.18f, sz = 1.6f),
-            accent, specular = 0.2f
-        )
-        for (cx in floatArrayOf(-11.0f, -8.0f)) {
-            shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(cx, 0.45f, -71.2f, sx = 0.8f, sy = 0.75f, sz = 0.8f), whiteMat)
+        for (cx in floatArrayOf(-11.0f, -9.5f, -8.0f)) {
+            shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(cx, 0.45f, -71.1f, sx = 0.72f, sy = 0.72f, sz = 0.72f), whiteMat)
         }
 
         // Foreign Publishing House Pavilion on the right (9.5, -74.5)
@@ -1449,7 +1492,7 @@ class FurnitureAndCity3DRenderer(
         shader.drawMesh(
             meshes.cube, vpMatrix,
             shader.buildModelMatrix(9.5f, 5.85f, -74.5f, sx = 7.2f, sy = 0.7f, sz = 5.6f),
-            slateDark, specular = 0.35f
+            if (route == InternationalTrainRoute.VIENNA_BUDAPEST) copperGreen else slateDark, specular = 0.35f
         )
         shader.drawMesh(
             meshes.cube, vpMatrix,
@@ -1457,44 +1500,110 @@ class FurnitureAndCity3DRenderer(
             goldMat, specular = 0.85f, emission = 0.32f
         )
 
-        // Iconic Country Landmark centerpiece at (0f, -80.5f)
+        // Vintage European / Caucasian Street Lamps across the promenade
+        for (lx in floatArrayOf(-15.5f, -4.5f, 4.5f, 15.5f)) {
+            shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(lx, 1.9f, -71.5f, sx = 0.14f, sy = 3.8f, sz = 0.14f), blackMat, specular = 0.5f)
+            shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(lx, 3.9f, -71.5f, sx = 0.36f, sy = 0.42f, sz = 0.36f), warmGlow, specular = 0.8f, emission = 0.65f)
+        }
+
+        // Iconic Country Landmarks & Researched Cultural Side Monuments
         when (route) {
             InternationalTrainRoute.PARIS_MILAN -> {
-                // Wrought-iron Eiffel Tower silhouette + warm glowing beacon
+                // Wrought-iron Eiffel Tower centerpiece + warm glowing beacon (0, -80.5)
                 val iron = floatArrayOf(0.32f, 0.29f, 0.27f, 1f)
-                for (lx in floatArrayOf(-2.0f, 2.0f)) {
-                    for (lz in floatArrayOf(-1.8f, 1.8f)) {
-                        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(lx, 2.4f, -80.5f + lz, sx = 0.75f, sy = 4.8f, sz = 0.75f), iron, specular = 0.4f)
+                for (lx in floatArrayOf(-2.1f, 2.1f)) {
+                    for (lz in floatArrayOf(-1.9f, 1.9f)) {
+                        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(lx, 2.4f, -80.5f + lz, sx = 0.78f, sy = 4.8f, sz = 0.78f), iron, specular = 0.4f)
                     }
                 }
-                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 4.9f, -80.5f, sx = 4.2f, sy = 0.55f, sz = 4.0f), iron, specular = 0.45f)
-                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(0f, 11.4f, -80.5f, sx = 3.2f, sy = 12.6f, sz = 3.2f), iron, specular = 0.5f)
-                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(0f, 17.8f, -80.5f, sx = 0.65f, sy = 0.65f, sz = 0.65f), warmGlow, specular = 0.9f, emission = 0.75f + sin(timeSec * 2.5f) * 0.2f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 4.9f, -80.5f, sx = 4.4f, sy = 0.55f, sz = 4.2f), iron, specular = 0.45f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 8.2f, -80.5f, sx = 2.9f, sy = 0.45f, sz = 2.9f), iron, specular = 0.45f)
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(0f, 11.6f, -80.5f, sx = 3.2f, sy = 13.0f, sz = 3.2f), iron, specular = 0.5f)
+                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(0f, 18.2f, -80.5f, sx = 0.68f, sy = 0.68f, sz = 0.68f), warmGlow, specular = 0.9f, emission = 0.75f + sin(timeSec * 2.5f) * 0.2f)
+
+                // Left side: Green Seine Bouquinistes Bookstalls (-15.0, -78.8) & (-5.5, -82.0)
+                for (bx in floatArrayOf(-14.8f, -5.6f)) {
+                    shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(bx, 0.72f, -79.2f, sx = 2.8f, sy = 1.4f, sz = 1.3f), parisGreen, specular = 0.22f)
+                    shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(bx, 1.55f, -79.2f, sx = 2.9f, sy = 0.14f, sz = 1.5f), parisGreen, specular = 0.3f)
+                    shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(bx, 1.15f, -78.5f, sx = 2.2f, sy = 0.28f, sz = 0.2f), goldMat, specular = 0.4f)
+                }
+                // Right side: Art Nouveau Paris Metro Archway (+14.8, -77.6)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(13.4f, 1.6f, -77.6f, sx = 0.24f, sy = 3.2f, sz = 0.24f), parisGreen, specular = 0.35f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(16.2f, 1.6f, -77.6f, sx = 0.24f, sy = 3.2f, sz = 0.24f), parisGreen, specular = 0.35f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(14.8f, 3.3f, -77.6f, sx = 3.4f, sy = 0.55f, sz = 0.35f), goldMat, specular = 0.65f, emission = 0.28f)
             }
             InternationalTrainRoute.VIENNA_BUDAPEST -> {
-                // Vienna State Opera neo-classical colonnade & golden winged roof
+                // Center: Vienna State Opera neo-classical colonnade + Gothic Stephansdom spire behind
                 shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 3.0f, -80.5f, sx = 10.6f, sy = 6.0f, sz = 5.6f), creamStone, specular = 0.22f)
-                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 6.4f, -80.5f, sx = 11.2f, sy = 0.9f, sz = 6.0f), floatArrayOf(0.24f, 0.46f, 0.42f, 1f), specular = 0.3f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 6.4f, -80.5f, sx = 11.2f, sy = 0.9f, sz = 6.0f), copperGreen, specular = 0.3f)
                 for (px in -4..4 step 2) {
                     shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(px.toFloat(), 2.4f, -77.5f, sx = 0.42f, sy = 4.8f, sz = 0.42f), whiteMat, specular = 0.35f)
                 }
                 shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 7.2f, -77.8f, sx = 4.4f, sy = 0.8f, sz = 0.4f), goldMat, specular = 0.8f, emission = 0.25f)
+                // Stephansdom spire silhouette
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(-3.8f, 11.4f, -82.8f, sx = 2.0f, sy = 9.5f, sz = 2.0f), slateDark, specular = 0.35f)
+
+                // Left side: Historic Yellow Ringstrasse Tramcar + Chestnut Trees (-14.8, -77.6)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-15.0f, 1.35f, -78.0f, sx = 4.2f, sy = 2.2f, sz = 1.9f), floatArrayOf(0.88f, 0.22f, 0.18f, 1f), specular = 0.3f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-15.0f, 2.55f, -78.0f, sx = 4.3f, sy = 0.4f, sz = 2.0f), whiteMat, specular = 0.2f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(-11.8f, 1.2f, -79.2f, sx = 0.35f, sy = 2.4f, sz = 0.35f), trunkCol)
+                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(-11.8f, 3.0f, -79.2f, sx = 2.2f, sy = 2.2f, sz = 2.2f), greenPlant)
+
+                // Right side: Budapest Fisherman's Bastion (Halászbástya) white turret & lookout terrace (+14.8, -78.5)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(14.8f, 1.4f, -78.5f, sx = 4.8f, sy = 2.8f, sz = 3.2f), creamStone, specular = 0.22f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(14.8f, 3.9f, -78.5f, sx = 1.9f, sy = 4.8f, sz = 1.9f), whiteMat, specular = 0.25f)
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(14.8f, 7.2f, -78.5f, sx = 2.2f, sy = 2.2f, sz = 2.2f), brickWarm, specular = 0.3f)
             }
             InternationalTrainRoute.SOFIA_BUCHAREST -> {
-                // Aleksandr Nevski golden-domed cathedral + Balkan triumphal arch
+                // Center: Aleksandr Nevski golden-domed cathedral (0, -80.5)
                 shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 2.8f, -80.5f, sx = 8.4f, sy = 5.6f, sz = 6.2f), creamStone, specular = 0.18f)
-                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(0f, 6.8f, -80.5f, sx = 4.2f, sy = 3.8f, sz = 4.2f), goldMat, specular = 0.85f, emission = 0.22f)
+                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(0f, 6.8f, -80.5f, sx = 4.2f, sy = 3.8f, sz = 4.2f), goldMat, specular = 0.85f, emission = 0.24f)
                 for (sx in floatArrayOf(-3.2f, 3.2f)) {
-                    shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(sx, 5.4f, -79.2f, sx = 2.0f, sy = 2.0f, sz = 2.0f), floatArrayOf(0.32f, 0.52f, 0.44f, 1f), specular = 0.4f)
+                    shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(sx, 5.4f, -79.2f, sx = 2.0f, sy = 2.0f, sz = 2.0f), copperGreen, specular = 0.4f)
                 }
+                // Left side: Ivan Vazov National Theatre Neo-Classical Pediment (-14.8, -78.5)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(-14.8f, 2.2f, -78.5f, sx = 4.8f, sy = 4.4f, sz = 3.6f), brickWarm, specular = 0.18f)
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(-14.8f, 5.1f, -78.5f, sx = 4.6f, sy = 1.6f, sz = 3.4f), creamStone, specular = 0.25f)
+
+                // Right side: Bucharest Arcul de Triumf (Zafer Takı) (+14.8, -78.5)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(13.4f, 2.6f, -78.5f, sx = 1.4f, sy = 5.2f, sz = 2.2f), creamStone, specular = 0.2f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(16.2f, 2.6f, -78.5f, sx = 1.4f, sy = 5.2f, sz = 2.2f), creamStone, specular = 0.2f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(14.8f, 5.4f, -78.5f, sx = 4.6f, sy = 1.4f, sz = 2.4f), creamStone, specular = 0.24f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(14.8f, 6.2f, -78.5f, sx = 4.8f, sy = 0.35f, sz = 2.5f), goldMat, specular = 0.6f)
             }
             InternationalTrainRoute.TBILISI_BAKU -> {
-                // Narikala cliff fortress + carved Tbilisi wooden balcony pavilion
+                // Center: Narikala cliff fortress + carved Tbilisi wooden cumbalı pavilion (0, -80.8)
                 shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 2.6f, -80.8f, sx = 9.2f, sy = 5.2f, sz = 5.0f), floatArrayOf(0.68f, 0.58f, 0.46f, 1f), specular = 0.12f)
                 shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(-3.8f, 4.2f, -79.2f, sx = 1.8f, sy = 8.4f, sz = 1.8f), floatArrayOf(0.64f, 0.52f, 0.40f, 1f), specular = 0.15f)
-                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(-3.8f, 8.9f, -79.2f, sx = 2.1f, sy = 1.6f, sz = 2.1f), floatArrayOf(0.68f, 0.28f, 0.22f, 1f), specular = 0.25f)
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(-3.8f, 8.9f, -79.2f, sx = 2.1f, sy = 1.6f, sz = 2.1f), brickWarm, specular = 0.25f)
                 shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(2.8f, 3.4f, -78.2f, sx = 3.8f, sy = 0.35f, sz = 1.4f), floatArrayOf(0.24f, 0.58f, 0.64f, 1f), specular = 0.3f)
+
+                // Left side: Abanotubani Brick Sulfur Bath Domes + gentle thermal steam (-14.8, -78.0)
+                for ((dx, dy) in listOf(-15.6f to 1.6f, -13.4f to 1.3f)) {
+                    shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(dx, dy, -78.2f, sx = 2.3f, sy = 2.0f, sz = 2.3f), brickWarm, specular = 0.15f)
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(dx, dy + 1.1f, -78.2f, sx = 0.45f, sy = 0.5f, sz = 0.45f), creamStone)
+                }
+                val steamRise = (timeSec * 0.7f) % 1.4f
+                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(-15.6f, 3.2f + steamRise, -78.2f, sx = 0.48f, sy = 0.48f, sz = 0.48f), floatArrayOf(0.95f, 0.96f, 0.98f, 0.55f))
+
+                // Right side: Baku Old City Maiden Tower (Qız Qalası) cylindrical stone tower (+14.8, -78.8)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(14.8f, 3.4f, -78.8f, sx = 3.0f, sy = 6.8f, sz = 3.0f), floatArrayOf(0.84f, 0.74f, 0.56f, 1f), specular = 0.18f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(14.8f, 6.9f, -78.8f, sx = 3.25f, sy = 0.45f, sz = 3.25f), floatArrayOf(0.72f, 0.62f, 0.46f, 1f), specular = 0.2f)
             }
+        }
+
+        // Animated strolling local residents in the foreign plaza for living city atmosphere
+        for (i in 0 until 3) {
+            val speed = 0.38f + i * 0.09f
+            val baseZ = -70.8f - i * 3.1f
+            val px = sin(timeSec * speed + i * 2.1f) * (10.5f - i * 1.8f)
+            val coatCol = when (i) {
+                0 -> accent
+                1 -> slateDark
+                else -> brickWarm
+            }
+            shader.drawMesh(meshes.capsule, vpMatrix, shader.buildModelMatrix(px, 0.85f, baseZ, sx = 0.42f, sy = 1.05f, sz = 0.32f), coatCol)
+            shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(px, 1.58f, baseZ, sx = 0.34f, sy = 0.34f, sz = 0.34f), floatArrayOf(0.92f, 0.78f, 0.66f, 1f))
         }
     }
 

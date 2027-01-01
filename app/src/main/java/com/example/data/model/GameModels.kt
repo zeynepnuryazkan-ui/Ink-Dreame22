@@ -1183,6 +1183,11 @@ enum class InternationalTrainRoute(
     val minReputation: Int,
     val voyageDurationSec: Float,
     val landmarkName: String,
+    val secondLandmarkName: String,
+    val literaryCafeName: String,
+    val cafeTreatName: String,
+    val cafeTreatPrice: Long,
+    val localThemeOptions: List<String>,
     val publisherHouseName: String,
     val writingMultiplierLabel: String,
     val accentHex: String
@@ -1197,7 +1202,16 @@ enum class InternationalTrainRoute(
         fare = 420L,
         minReputation = 10,
         voyageDurationSec = 16f,
-        landmarkName = "Aleksandr Nevski & Zafer Takı",
+        landmarkName = "Aleksandr Nevski & Sarı Meydan",
+        secondLandmarkName = "Bükreş Zafer Takı",
+        literaryCafeName = "Caru’ cu Bere",
+        cafeTreatName = "Papanasi & Balkan Kahvesi",
+        cafeTreatPrice = 55L,
+        localThemeOptions = listOf(
+            "Altın Kubbe & Balkan Melankolisi",
+            "Sarı Tuğlalı Bulvarların İzleri",
+            "Belle Époque Gar Hikâyeleri"
+        ),
         publisherHouseName = "Balkan Folio Press",
         writingMultiplierLabel = "+%30 Balkan İlhamı",
         accentHex = "#3E6B5C"
@@ -1212,7 +1226,16 @@ enum class InternationalTrainRoute(
         fare = 680L,
         minReputation = 25,
         voyageDurationSec = 20f,
-        landmarkName = "Viyana Devlet Operası & Tuna",
+        landmarkName = "Viyana Devlet Operası & Stephansdom",
+        secondLandmarkName = "Balıkçı Tabyası (Tuna)",
+        literaryCafeName = "Café Central & New York Café",
+        cafeTreatName = "Viyana Melange & Elmalı Strudel",
+        cafeTreatPrice = 75L,
+        localThemeOptions = listOf(
+            "Avizeler Altında Psikolojik Derinlik",
+            "Tuna Kıyısında İki Başkent Romanı",
+            "Klasik Müzik & Zarafet Çağı"
+        ),
         publisherHouseName = "Donau Literaturhaus",
         writingMultiplierLabel = "+%45 Orta Avrupa İlhamı",
         accentHex = "#8E5C3E"
@@ -1227,7 +1250,16 @@ enum class InternationalTrainRoute(
         fare = 1150L,
         minReputation = 55,
         voyageDurationSec = 24f,
-        landmarkName = "Eyfel Silüeti & Montmartre",
+        landmarkName = "Eyfel Silüeti & Seine Kitapçıları",
+        secondLandmarkName = "Saint-Germain & Metro Kemeri",
+        literaryCafeName = "Café de Flore",
+        cafeTreatName = "Taze Kruvasan & Çift Espresso",
+        cafeTreatPrice = 95L,
+        localThemeOptions = listOf(
+            "Saint-Germain Varoluşçu Sohbeti",
+            "Seine Kıyısı Bouquinistes Notları",
+            "Şark Ekspresi'nde Gece Gizemi"
+        ),
         publisherHouseName = "Éditions Lumière Paris",
         writingMultiplierLabel = "+%65 Şark Ekspresi İlhamı",
         accentHex = "#7C3E4F"
@@ -1242,12 +1274,32 @@ enum class InternationalTrainRoute(
         fare = 540L,
         minReputation = 15,
         voyageDurationSec = 18f,
-        landmarkName = "Narikala Kalesi & Bakü Bulvarı",
+        landmarkName = "Narikala Kalesi & Abanotubani Hamamları",
+        secondLandmarkName = "Bakü Kız Kulesi (Qız Qalası)",
+        literaryCafeName = "Café Littera (Yazarlar Evi)",
+        cafeTreatName = "Sıcak Haçapuri & Demli Çay",
+        cafeTreatPrice = 60L,
+        localThemeOptions = listOf(
+            "Oymalı Ahşap Balkonların Hafızası",
+            "Kafkas Surlarında Puşkin & Dumas İzleri",
+            "Hazar Efsanesi ve Kız Kulesi"
+        ),
         publisherHouseName = "Caucasus İpek Yolu Yayınları",
         writingMultiplierLabel = "+%38 Kafkas İlhamı",
         accentHex = "#2F6E7E"
     )
 }
+
+enum class ForeignStopKind {
+    LANDMARK_OBSERVATION,
+    LITERARY_CAFE
+}
+
+data class ForeignStopPrompt(
+    val route: InternationalTrainRoute,
+    val kind: ForeignStopKind,
+    val firstTimeVisit: Boolean
+)
 
 data class ActiveVehicleSession(
     val vehicleId: Int,

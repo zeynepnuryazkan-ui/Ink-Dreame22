@@ -56,6 +56,8 @@ import com.example.data.model.ActiveVehicleSession
 import com.example.data.model.FerryPhase
 import com.example.data.model.FerryRoute
 import com.example.data.model.FerrySeatArea
+import com.example.data.model.ForeignStopKind
+import com.example.data.model.ForeignStopPrompt
 import com.example.data.model.InternationalTrainRoute
 import com.example.data.model.TrainCarArea
 import com.example.data.model.TrainPhase
@@ -599,6 +601,9 @@ class GameViewModel(
     private val _dockedForeignRoute = MutableStateFlow<InternationalTrainRoute?>(null)
     val dockedForeignRoute = _dockedForeignRoute.asStateFlow()
 
+    private val _foreignStopPrompt = MutableStateFlow<ForeignStopPrompt?>(null)
+    val foreignStopPrompt = _foreignStopPrompt.asStateFlow()
+
     private val _dockedFerryRoute = MutableStateFlow<FerryRoute?>(null)
     val dockedFerryRoute = _dockedFerryRoute.asStateFlow()
 
@@ -1037,7 +1042,7 @@ class GameViewModel(
                         val proposedX = _playerX.value + worldMx * moveSpeed * rawDt
                         val proposedZ = _playerZ.value + worldMz * moveSpeed * rawDt
                         val (rawNextX, rawNextZ) = when {
-                            inForeign -> proposedX.coerceIn(-17f, 17f) to proposedZ.coerceIn(-83f, -64f)
+                            inForeign -> proposedX.coerceIn(-19.5f, 19.5f) to proposedZ.coerceIn(-84.5f, -64f)
                             dockedFerry != null -> ferryWalkBounds(dockedFerry, _playerX.value, _playerZ.value, proposedX, proposedZ)
                             else -> proposedX.coerceIn(-56f, 56f) to proposedZ.coerceIn(-40f, 29f)
                         }
@@ -1064,7 +1069,7 @@ class GameViewModel(
                                 val nudgeX = _playerX.value - worldMz * 0.55f
                                 val nudgeZ = _playerZ.value + worldMx * 0.55f
                                 val (clampedX, clampedZ) = when {
-                                    inForeign -> nudgeX.coerceIn(-17f, 17f) to nudgeZ.coerceIn(-83f, -64f)
+                                    inForeign -> nudgeX.coerceIn(-19.5f, 19.5f) to nudgeZ.coerceIn(-84.5f, -64f)
                                     dockedFerry != null -> ferryWalkBounds(dockedFerry, _playerX.value, _playerZ.value, nudgeX, nudgeZ)
                                     else -> nudgeX.coerceIn(-56f, 56f) to nudgeZ.coerceIn(-40f, 29f)
                                 }
@@ -1563,6 +1568,7 @@ class GameViewModel(
             is RayPickResult.PickedForeignSpot -> {
                 val foreignRoute = _dockedForeignRoute.value ?: return
                 clearTourState()
+                _foreignStopPrompt.value = null
                 _worldTapTarget.value = null
                 pendingFurnitureUse = null
                 pendingSimInteract = null
@@ -1602,6 +1608,7 @@ class GameViewModel(
             }
             is RayPickResult.PickedGround -> {
                 _worldTapTarget.value = null
+                _foreignStopPrompt.value = null
                 pendingFurnitureUse = null
                 pendingSimInteract = null
                 pendingVenueInteract = null
@@ -1611,7 +1618,7 @@ class GameViewModel(
                 val inForeign = _dockedForeignRoute.value != null
                 val dockedFerry = _dockedFerryRoute.value
                 val (targetX, targetZ) = when {
-                    inForeign -> result.x.coerceIn(-17f, 17f) to result.z.coerceIn(-83f, -64f)
+                    inForeign -> result.x.coerceIn(-19.5f, 19.5f) to result.z.coerceIn(-84.5f, -64f)
                     dockedFerry != null -> ferryWalkBounds(dockedFerry, _playerX.value, _playerZ.value, result.x, result.z)
                     else -> result.x.coerceIn(-55f, 55f) to result.z.coerceIn(-39f, 28f)
                 }
@@ -2528,6 +2535,7 @@ class GameViewModel(
         _worldTapTarget.value = null
         _activePanel.value = ActivePanel.NONE
         clearTourState()
+        _foreignStopPrompt.value = null
         _dockedForeignRoute.value = null
         if (_dockedFerryRoute.value != null) {
             _dockedFerryRoute.value = null
@@ -3428,6 +3436,7 @@ class GameViewModel(
         _isSeated.value = false
         _isSleeping.value = false
         clearTourState()
+        _foreignStopPrompt.value = null
         _dockedForeignRoute.value = null
         _dockedFerryRoute.value = null
         _activeActionLabel.value = null
@@ -4925,6 +4934,7 @@ class GameViewModel(
         _worldTapTarget.value = null
         _activeDrawer.value = HudDrawerTab.NONE
         _activePanel.value = ActivePanel.NONE
+        _foreignStopPrompt.value = null
         _dockedForeignRoute.value = null
         walkTarget = null
         pendingSubWaypoint = null
@@ -4995,6 +5005,7 @@ class GameViewModel(
             else -> return
         }
         trainPhaseElapsed = 0f
+        _foreignStopPrompt.value = null
         _dockedForeignRoute.value = null
         _activeVehicleSession.value = session.copy(
             trainPhase = nextPhase,
@@ -5095,6 +5106,7 @@ class GameViewModel(
         val train = vehicles.firstOrNull { it.kind == VehicleKind.EXPRESS_TRAIN } ?: return
         _worldTapTarget.value = null
         _activePanel.value = ActivePanel.NONE
+        _foreignStopPrompt.value = null
         _dockedForeignRoute.value = null
         walkTarget = null
         train.isPlayerControlled = true
@@ -5120,6 +5132,29 @@ class GameViewModel(
         VehicleAudioPlayer.playTrainWhistle()
     }
 
+    private fun tourWaypointsForForeignRoute(route: InternationalTrainRoute): List<TourWaypoint> = when (route) {
+        InternationalTrainRoute.PARIS_MILAN -> listOf(
+            TourWaypoint(-13.8f, -76.5f, "Seine kıyısı Bouquinistes kitapçıları geziliyor...", 1.8f, -14.8f, -79.2f),
+            TourWaypoint(0.0f, -75.8f, "Eyfel Silüeti ve Paris meydanı inceleniyor...", 2.5f, 0f, -80.5f),
+            TourWaypoint(13.8f, -75.4f, "Saint-Germain & Metro Kemeri not ediliyor...", 2.0f, 14.8f, -78.5f)
+        )
+        InternationalTrainRoute.VIENNA_BUDAPEST -> listOf(
+            TourWaypoint(-13.2f, -75.6f, "Ringstrasse tramvayı ve Stephansdom çan kulesi...", 1.8f, -14.8f, -79.2f),
+            TourWaypoint(0.0f, -75.8f, "Viyana Devlet Operası cephesi geziliyor...", 2.5f, 0f, -80.5f),
+            TourWaypoint(13.5f, -75.8f, "Tuna kıyısı Balıkçı Tabyası burçları...", 2.0f, 14.8f, -79.2f)
+        )
+        InternationalTrainRoute.SOFIA_BUCHAREST -> listOf(
+            TourWaypoint(-13.2f, -75.8f, "Sofya Ulusal Tiyatrosu ve Sarı Meydan...", 1.8f, -14.8f, -79.2f),
+            TourWaypoint(0.0f, -75.8f, "Aleksandr Nevski altın kubbeleri inceleniyor...", 2.5f, 0f, -80.5f),
+            TourWaypoint(13.5f, -75.8f, "Bükreş Zafer Takı (Arcul de Triumf) altında...", 2.0f, 14.8f, -79.2f)
+        )
+        InternationalTrainRoute.TBILISI_BAKU -> listOf(
+            TourWaypoint(-13.2f, -75.6f, "Abanotubani kubbeli hamamları ve Kura kıyısı...", 1.8f, -14.8f, -79.2f),
+            TourWaypoint(0.0f, -75.8f, "Narikala Kalesi ve oymalı balkonlar...", 2.5f, 0f, -80.5f),
+            TourWaypoint(13.4f, -76.0f, "Bakü Kız Kulesi (Qız Qalası) silüeti...", 2.0f, 14.8f, -79.2f)
+        )
+    }
+
     fun exploreForeignCityLandmark(routeOverride: InternationalTrainRoute? = null) {
         val session = _activeVehicleSession.value
         val route = routeOverride ?: session?.trainRoute ?: _dockedForeignRoute.value ?: return
@@ -5130,33 +5165,16 @@ class GameViewModel(
             }
             disembarkOntoForeignPlatform()
         }
-        val stops = listOf(
-            TourWaypoint(-4.8f, -72.8f, "${route.destinationStation} meydanında şehir yürüyüşü...", 1.7f, 0f, -80.5f),
-            TourWaypoint(0.0f, -75.6f, "${route.landmarkName} anıtı yakından geziliyor...", 2.7f, 0f, -80.5f),
-            TourWaypoint(4.8f, -72.6f, "${route.cityTitle} sokakları ve cepheleri not ediliyor...", 2.1f, 9.5f, -74.5f)
-        )
+        val stops = tourWaypointsForForeignRoute(route)
         startWalkingTour(stops) {
             val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return@startWalkingTour
-            val currentCountries = profile.visitedCountryList().toMutableSet()
-            val firstVisit = currentCountries.add(route.name)
-            val extraInsp = if (firstVisit) 35 else 24
-            val extraRep = if (firstVisit) 22 else 10
-            viewModelScope.launch {
-                repository.updateProfileFields(
-                    currentUserId,
-                    mapOf(
-                        "visitedCountries" to currentCountries.joinToString(","),
-                        "inspiration" to (profile.inspiration + extraInsp).coerceAtMost(100),
-                        "reputation" to (profile.reputation + extraRep),
-                        "funNeed" to (profile.funNeed + 24).coerceAtMost(100)
-                    )
-                )
-            }
-            VehicleAudioPlayer.playPassportStamp()
-            showToast(
-                "${route.landmarkName} adım adım keşfedildi! +$extraInsp İlham, +$extraRep İtibar${if (firstVisit) " (Yeni Pasaport Damgası!)" else ""}",
-                "#C99A4E"
+            val firstVisit = route.name !in profile.visitedCountryList()
+            _foreignStopPrompt.value = ForeignStopPrompt(
+                route = route,
+                kind = ForeignStopKind.LANDMARK_OBSERVATION,
+                firstTimeVisit = firstVisit
             )
+            _activeActionLabel.value = "${route.cityTitle} Gözlem Notu"
         }
     }
 
@@ -5173,38 +5191,114 @@ class GameViewModel(
         val cafeStop = TourWaypoint(
             x = -9.5f,
             z = -70.6f,
-            label = "${route.cityTitle} Yazarlar Kafesi'nde espresso eşliğinde yazıyor...",
-            inspectSec = 2.5f,
+            label = "${route.literaryCafeName} terasında masaya geçiliyor...",
+            inspectSec = 2.2f,
             faceX = -9.5f,
             faceZ = -74.5f
         )
         startWalkingTour(listOf(cafeStop)) {
-            val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return@startWalkingTour
-            val ms = manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
-            if (ms != null) {
-                val nextProgress = (ms.stageProgress + 24).coerceAtMost(100)
-                val nextQuality = (ms.quality + 6).coerceAtMost(100)
-                viewModelScope.launch {
-                    repository.updateManuscript(ms.id, mapOf("stageProgress" to nextProgress, "quality" to nextQuality))
-                    repository.updateProfileFields(
-                        currentUserId,
-                        mapOf(
-                            "inspiration" to (profile.inspiration + 28).coerceAtMost(100),
-                            "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
-                        )
-                    )
-                }
-                showToast("${route.cityTitle} Yazarlar Kafesi'nde yazdın! “${ms.title}” +%24 ilerleme", "#C99A4E")
-            } else {
-                viewModelScope.launch {
-                    repository.updateProfileFields(
-                        currentUserId,
-                        mapOf("inspiration" to (profile.inspiration + 32).coerceAtMost(100))
-                    )
-                }
-                showToast("${route.cityTitle} sokaklarında yeni notlar aldın! +32 İlham", "#C99A4E")
+            _foreignStopPrompt.value = ForeignStopPrompt(
+                route = route,
+                kind = ForeignStopKind.LITERARY_CAFE,
+                firstTimeVisit = false
+            )
+            _activeActionLabel.value = route.literaryCafeName
+        }
+    }
+
+    fun dismissForeignStopPrompt() {
+        _foreignStopPrompt.value = null
+        _activeActionLabel.value = _dockedForeignRoute.value?.let { "${it.cityTitle} Keşfi" }
+    }
+
+    fun completeForeignLandmarkObservation(themeIndex: Int) {
+        val prompt = _foreignStopPrompt.value ?: return
+        if (prompt.kind != ForeignStopKind.LANDMARK_OBSERVATION) return
+        val route = prompt.route
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val chosenTheme = route.localThemeOptions.getOrElse(themeIndex) { route.localThemeOptions.first() }
+        val currentCountries = profile.visitedCountryList().toMutableSet()
+        val firstVisit = currentCountries.add(route.name)
+        val extraInsp = if (firstVisit) 35 else 24
+        val extraRep = if (firstVisit) 22 else 10
+        val draft = manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
+
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "visitedCountries" to currentCountries.joinToString(","),
+                    "inspiration" to (profile.inspiration + extraInsp).coerceAtMost(100),
+                    "reputation" to (profile.reputation + extraRep),
+                    "funNeed" to (profile.funNeed + 24).coerceAtMost(100)
+                )
+            )
+            if (draft != null) {
+                repository.updateManuscript(
+                    draft.id,
+                    mapOf("quality" to (draft.quality + 5).coerceAtMost(100))
+                )
             }
         }
+        _foreignStopPrompt.value = null
+        _activeActionLabel.value = "${route.cityTitle} Keşfi"
+        VehicleAudioPlayer.playPassportStamp()
+        val draftNote = if (draft != null) " · “${draft.title}” +5 Kalite" else ""
+        val stampNote = if (firstVisit) " (Yeni Pasaport Damgası!)" else ""
+        showToast(
+            "Not: “$chosenTheme” · +$extraInsp İlham, +$extraRep İtibar$draftNote$stampNote",
+            "#C99A4E"
+        )
+    }
+
+    fun completeForeignCafeStop(orderTreat: Boolean) {
+        val prompt = _foreignStopPrompt.value ?: return
+        if (prompt.kind != ForeignStopKind.LITERARY_CAFE) return
+        val route = prompt.route
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (orderTreat && profile.money < route.cafeTreatPrice) {
+            showToast("${route.cafeTreatName} için ${route.cafeTreatPrice} ₺ gerekli.", "#A84A35")
+            return
+        }
+        val cost = if (orderTreat) route.cafeTreatPrice else 0L
+        val hungerGain = if (orderTreat) 28 else 0
+        val energyGain = if (orderTreat) 18 else -6
+        val inspGain = if (orderTreat) 34 else 22
+        val draft = manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
+
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - cost),
+                    "hunger" to (profile.hunger + hungerGain).coerceAtMost(100),
+                    "energy" to (profile.energy + energyGain).coerceIn(10, 100),
+                    "inspiration" to (profile.inspiration + inspGain).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 18).coerceAtMost(100)
+                )
+            )
+            if (draft != null) {
+                val progGain = if (orderTreat) 26 else 18
+                val qualGain = if (orderTreat) 7 else 4
+                repository.updateManuscript(
+                    draft.id,
+                    mapOf(
+                        "stageProgress" to (draft.stageProgress + progGain).coerceAtMost(100),
+                        "quality" to (draft.quality + qualGain).coerceAtMost(100)
+                    )
+                )
+            }
+        }
+        _foreignStopPrompt.value = null
+        _activeActionLabel.value = "${route.cityTitle} Keşfi"
+        VehicleAudioPlayer.playBoardChime()
+        val msg = when {
+            orderTreat && draft != null -> "${route.literaryCafeName}: ${route.cafeTreatName} eşliğinde “${draft.title}” +%26 ilerledi!"
+            orderTreat -> "${route.literaryCafeName}: ${route.cafeTreatName} keyfi! +$hungerGain Açlık, +$inspGain İlham"
+            draft != null -> "${route.literaryCafeName} masasında yazdın! “${draft.title}” +%18 ilerleme"
+            else -> "${route.literaryCafeName} defterine gözlemlerini yazdın! +$inspGain İlham"
+        }
+        showToast(msg, "#C99A4E")
     }
 
     fun openForeignPublisherPanel() {
@@ -5299,6 +5393,7 @@ class GameViewModel(
                 v.z = -37.8f
                 v.headingRad = (kotlin.math.PI * 0.5).toFloat()
                 v.currentSpeed = 0f
+                _foreignStopPrompt.value = null
                 _dockedForeignRoute.value = null
                 _playerX.value = 0.0f
                 _playerZ.value = -34.2f

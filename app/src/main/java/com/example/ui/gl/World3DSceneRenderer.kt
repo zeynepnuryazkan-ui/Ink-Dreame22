@@ -458,15 +458,22 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
 
         if (snap.dockedForeignRoute != null) {
             // Literary Café (-9.5, -74.5)
-            GlMath.rayIntersectBox(ray, -12.8f, 0f, -77.1f, -6.2f, 5.2f, -70.6f)?.let {
+            GlMath.rayIntersectBox(ray, -12.8f, 0f, -77.1f, -6.2f, 6.2f, -70.6f)?.let {
                 return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.CAFE)
             }
             // Foreign Publishing House Pavilion (9.5, -74.5)
-            GlMath.rayIntersectBox(ray, 6.0f, 0f, -77.2f, 13.0f, 6.4f, -71.5f)?.let {
+            GlMath.rayIntersectBox(ray, 6.0f, 0f, -77.2f, 13.0f, 6.6f, -71.5f)?.let {
                 return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.PUBLISHER)
             }
             // Iconic Country Landmark centerpiece (0, -80.5)
-            GlMath.rayIntersectBox(ray, -5.8f, 0f, -84.0f, 5.8f, 18.0f, -76.8f)?.let {
+            GlMath.rayIntersectBox(ray, -5.8f, 0f, -84.0f, 5.8f, 19.0f, -76.8f)?.let {
+                return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.LANDMARK)
+            }
+            // Left & right secondary cultural landmarks (Bookstalls/Tram/Baths & Metro/Bastion/Arch/Tower)
+            GlMath.rayIntersectBox(ray, -17.5f, 0f, -81.0f, -11.5f, 6.0f, -76.0f)?.let {
+                return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.LANDMARK)
+            }
+            GlMath.rayIntersectBox(ray, 12.2f, 0f, -81.0f, 17.5f, 8.5f, -75.5f)?.let {
                 return RayPickResult.PickedForeignSpot(ForeignPlazaSpot.LANDMARK)
             }
         } else if (snap.dockedFerryRoute != null) {

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Handshake
+import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Public
@@ -59,6 +60,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.FerryRoute
+import com.example.data.model.ForeignStopKind
+import com.example.data.model.ForeignStopPrompt
 import com.example.data.model.InternationalTrainRoute
 import com.example.data.model.Manuscript
 import com.example.data.model.PlayerProfile
@@ -289,12 +292,12 @@ fun TrainTicketSheet(
                                 }
 
                                 Text(
-                                    text = "Varış: ${route.destinationStation} · Keşif: ${route.landmarkName}",
+                                    text = "Keşif: ${route.landmarkName} · ${route.secondLandmarkName}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = InkNavyDeep
                                 )
                                 Text(
-                                    text = "Yayınevi: ${route.publisherHouseName} (${route.languageName} Çeviri) · ${route.writingMultiplierLabel}",
+                                    text = "Edebi Kafe: ${route.literaryCafeName} · Yayınevi: ${route.publisherHouseName} (${route.languageName})",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = accent,
                                     fontWeight = FontWeight.SemiBold
@@ -658,7 +661,7 @@ fun DockedForeignPlazaHud(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${route.landmarkName} · Yürüyerek 3D meydanı keşfet",
+                        text = "${route.landmarkName} · ${route.secondLandmarkName}",
                         style = MaterialTheme.typography.labelSmall,
                         color = BrassGold,
                         maxLines = 1,
@@ -674,7 +677,7 @@ fun DockedForeignPlazaHud(
             ) {
                 PlazaActionChip(
                     icon = Icons.Rounded.Explore,
-                    label = "Anıtı Gez",
+                    label = "3 Duraklı Şehir Gezisi",
                     containerColor = BrassGold,
                     contentColor = InkNavyDeep,
                     testTag = "plaza_explore_button",
@@ -689,8 +692,8 @@ fun DockedForeignPlazaHud(
                     onClick = onOpenPublisher
                 )
                 PlazaActionChip(
-                    icon = Icons.Rounded.Edit,
-                    label = "Kafede Yaz",
+                    icon = Icons.Rounded.LocalCafe,
+                    label = route.literaryCafeName,
                     containerColor = accent,
                     contentColor = ParchmentLight,
                     testTag = "plaza_cafe_button",
@@ -829,3 +832,225 @@ private fun PlazaActionChip(
         }
     }
 }
+
+@Composable
+fun ForeignStopPromptDialog(
+    prompt: ForeignStopPrompt,
+    profile: PlayerProfile,
+    activeDraftTitle: String?,
+    onSelectTheme: (Int) -> Unit,
+    onCafeAction: (orderTreat: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    BackHandler { onDismiss() }
+    val route = prompt.route
+    val accent = parseHexColor(route.accentHex, MarmaraTeal)
+    val isLandmark = prompt.kind == ForeignStopKind.LANDMARK_OBSERVATION
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.52f))
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = ParchmentLight,
+            border = BorderStroke(1.5.dp, BrassGold),
+            shadowElevation = 18.dp,
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .testTag("foreign_stop_prompt_dialog")
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Surface(color = accent, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isLandmark) Icons.Rounded.Explore else Icons.Rounded.LocalCafe,
+                                    contentDescription = null,
+                                    tint = BrassGold,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = if (isLandmark) "${route.cityTitle} · Gezi Gözlemi" else route.literaryCafeName,
+                                    fontFamily = EditorialSerif,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
+                                    color = ParchmentLight,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = if (isLandmark) {
+                                    "${route.landmarkName} · ${route.secondLandmarkName}"
+                                } else {
+                                    "${route.cityTitle} (${route.countryLabel}) · Bakiye: ${profile.money} ₺"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BrassGold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("close_foreign_stop_prompt")
+                        ) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Kapat",
+                                tint = ParchmentLight
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (isLandmark) {
+                        Text(
+                            text = if (prompt.firstTimeVisit) {
+                                "Şehrin tarihi duraklarını yürüyerek tamamladın! Pasaport damgan için defterine hangi izlenimi kaydetmek istersin?"
+                            } else {
+                                "Sokakların dokusunu bir kez daha keşfettin. Bu duraktan eserine hangi temayı taşıyalım?"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkNavyDeep
+                        )
+                        if (activeDraftTitle != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = ModaSageSoft,
+                                border = BorderStroke(1.dp, ModaSage)
+                            ) {
+                                Text(
+                                    text = "Aktif Taslak: “$activeDraftTitle” (+5 Kalite & ${if (prompt.firstTimeVisit) "+35" else "+24"} İlham)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = InkNavyDeep,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                        route.localThemeOptions.forEachIndexed { idx, themeOption ->
+                            Surface(
+                                onClick = { onSelectTheme(idx) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = SurfaceWhite,
+                                border = BorderStroke(1.2.dp, accent.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("foreign_theme_option_$idx")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = themeOption,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = InkNavy,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Icon(
+                                        Icons.Rounded.Verified,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "${route.literaryCafeName} masasında yerini aldın. Yöresel ikram eşliğinde çalışmak ilhamını ve taslağını çok daha hızlı besler.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkNavyDeep
+                        )
+                        if (activeDraftTitle != null) {
+                            Text(
+                                text = "Çalışılacak Taslak: “$activeDraftTitle”",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = accent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        val canAffordTreat = profile.money >= route.cafeTreatPrice
+                        Button(
+                            onClick = { onCafeAction(true) },
+                            enabled = canAffordTreat,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = SurfaceWhite
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("foreign_cafe_order_button")
+                        ) {
+                            Icon(Icons.Rounded.LocalCafe, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (canAffordTreat) {
+                                    "${route.cafeTreatName} (${route.cafeTreatPrice} ₺) · +28 Açlık +34 İlham"
+                                } else {
+                                    "${route.cafeTreatName} (${route.cafeTreatPrice} ₺ · Yetersiz Bakiye)"
+                                },
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onCafeAction(false) },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.2.dp, InkNavy.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("foreign_cafe_free_write_button")
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = InkNavy, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Sadece Not Defterime Yaz (Ücretsiz · +22 İlham)",
+                                color = InkNavy,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

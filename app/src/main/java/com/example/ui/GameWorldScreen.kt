@@ -99,6 +99,7 @@ import com.example.data.model.DistrictVenue
 import com.example.data.model.FurnitureKind
 import com.example.data.model.InternationalTrainRoute
 import com.example.data.model.PlayerProfile
+import com.example.data.model.PublishingStage
 import com.example.data.model.SpecialDayTheme
 import com.example.data.model.TrainCarArea
 import com.example.data.model.computeSimMood
@@ -116,6 +117,7 @@ import com.example.ui.panels.CourthouseSheet
 import com.example.ui.panels.DockedFerryDistrictHud
 import com.example.ui.panels.DockedForeignPlazaHud
 import com.example.ui.panels.ForeignPublisherSheet
+import com.example.ui.panels.ForeignStopPromptDialog
 import com.example.ui.panels.HospitalSheet
 import com.example.ui.panels.IstanbulDistrictMapSheet
 import com.example.ui.panels.OfflineWelcomeDialog
@@ -203,6 +205,7 @@ fun GameWorldScreen(
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val activeVehicleSession by viewModel.activeVehicleSession.collectAsStateWithLifecycle()
     val dockedForeignRoute by viewModel.dockedForeignRoute.collectAsStateWithLifecycle()
+    val foreignStopPrompt by viewModel.foreignStopPrompt.collectAsStateWithLifecycle()
     val dockedFerryRoute by viewModel.dockedFerryRoute.collectAsStateWithLifecycle()
     val vehiclePrompt by viewModel.vehiclePrompt.collectAsStateWithLifecycle()
     val courthouseSession by viewModel.courthouseSession.collectAsStateWithLifecycle()
@@ -1082,6 +1085,20 @@ fun GameWorldScreen(
 
         offlineSummary?.let { summary ->
             OfflineWelcomeDialog(summary = summary, onDismiss = viewModel::dismissOfflineSummary)
+        }
+
+        foreignStopPrompt?.let { stopPrompt ->
+            val activeDraftTitle = remember(manuscripts) {
+                manuscripts.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }?.title
+            }
+            ForeignStopPromptDialog(
+                prompt = stopPrompt,
+                profile = profile,
+                activeDraftTitle = activeDraftTitle,
+                onSelectTheme = viewModel::completeForeignLandmarkObservation,
+                onCafeAction = viewModel::completeForeignCafeStop,
+                onDismiss = viewModel::dismissForeignStopPrompt
+            )
         }
     }
 }
