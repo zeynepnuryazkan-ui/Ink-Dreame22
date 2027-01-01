@@ -536,6 +536,9 @@ enum class DistrictVenue(
     PUB_PERA("Pera Edebiyat", "Yayınevi · Çağdaş Roman & Öykü", -24.0f, -31.0f, 8.6f, 6.8f, 8.4f, "#7C3E4F", "#F2E9DF", "Beyoğlu / Pera", true, "Pera Edebiyat"),
     PUB_BOSPHORUS("Bosphorus Kitap", "Yayınevi · Tarihi Kurgu & Anı", 28.5f, -17.0f, 7.8f, 6.4f, 7.8f, "#2F6E7E", "#E7ECF0", "Karaköy / Galata", true, "Bosphorus Kitap"),
     PUB_MARMARA("Marmara Prestige", "Yayınevi · Çok Satan & Çeviri", 22.0f, -31.0f, 9.0f, 7.0f, 10.6f, "#1B2A38", "#EFE8D6", "Beşiktaş / Boğaz", true, "Marmara Prestige"),
+    PUB_DERGAH("Dergâh & Şehir Monografileri", "Yayınevi · Tarih, Şiir & Şehir Kültürü", 4.0f, 62.0f, 7.8f, 6.2f, 7.4f, "#2A6E55", "#EDEAE2", "Üsküdar / Salacak", true, "Dergâh & Şehir Monografileri"),
+    PUB_BABIALI_CINAR("Babıâli Çınar Yayınları", "Yayınevi · Büyük Dağıtım & Tarihi Roman", -32.0f, 63.0f, 8.4f, 6.6f, 8.8f, "#8A4E28", "#EFECE6", "Eminönü / Babıâli", true, "Babıâli Çınar Yayınları"),
+    PUB_ADA_ESINTISI("Ada Esintisi Yayınları", "Yayınevi · Ada Hikâyeleri & Doğa Edebiyatı", 38.0f, 48.0f, 8.0f, 6.4f, 6.6f, "#3B7A8C", "#F4F7F8", "Büyükada / Adalar", true, "Ada Esintisi Yayınları"),
     HOSPITAL("Moda Hastanesi", "Muayene, enerji & acil şifa", -20.0f, 0.0f, 8.2f, 6.6f, 7.6f, "#D64545", "#F7F9FB", "Kadıköy–Moda"),
     PHARMACY("Moda Eczanesi", "İlaç, vitamin & hijyen seti", -31.5f, 0.0f, 6.4f, 5.4f, 4.6f, "#2E8B57", "#F6FAF7", "Kadıköy–Moda"),
     WORKPLACE("İş & Teknoloji Plazası", "İşçi, Gamer & Mühendis çalışma ofisleri", 20.0f, 0.0f, 7.8f, 6.4f, 11.2f, "#2B4C7E", "#DCE4EC", "Merkez Bulvar"),
@@ -806,7 +809,10 @@ val TURKISH_PUBLISHERS = listOf(
     PublisherHouse("Bosphorus Kitap", "Tarihi Kurgu & Anı", 60, 15, 22000, "Tarık Aksoy", "Karaköy / Galata", "#2F6E7E"),
     PublisherHouse("Anadolu Kültür", "Şiir, Deneme & Felsefe", 40, 10, 8500, "Hüseyin Bey", "Cağaloğlu / Babıâli", "#4F6F61"),
     PublisherHouse("Moda Çizgi Yayınları", "Modern Şehir Edebiyatı", 30, 11, 7000, "Ece Yılmaz", "Kadıköy–Moda", "#A84A35"),
-    PublisherHouse("Marmara Prestige", "Çok Satan & Çeviri Adayı", 72, 18, 38000, "Kemal Soylu", "Beşiktaş / Boğaz", "#1B2A38")
+    PublisherHouse("Marmara Prestige", "Çok Satan & Çeviri Adayı", 72, 18, 38000, "Kemal Soylu", "Beşiktaş / Boğaz", "#1B2A38"),
+    PublisherHouse("Dergâh & Şehir Monografileri", "Tarih, Şiir & Şehir Kültürü", 50, 14, 16000, "Şinasi Efendi", "Üsküdar / Salacak", "#2A6E55"),
+    PublisherHouse("Babıâli Çınar Yayınları", "Büyük Dağıtım & Tarihi Roman", 65, 17, 32000, "Server Bey", "Eminönü / Babıâli", "#8A4E28"),
+    PublisherHouse("Ada Esintisi Yayınları", "Ada Hikâyeleri & Doğa Edebiyatı", 42, 13, 14000, "Reşat Nuri Bey", "Büyükada / Adalar", "#3B7A8C")
 )
 
 data class RingOption(
@@ -1083,13 +1089,50 @@ enum class FerryPhase(val label: String) {
 enum class FerryRoute(
     val label: String,
     val destinationPier: String,
+    val districtTitle: String,
     val targetX: Float,
     val targetZ: Float,
     val fare: Long,
-    val voyageDurationSec: Float
+    val voyageDurationSec: Float,
+    val landmarkName: String,
+    val publisherHouseName: String,
+    val perkDescription: String
 ) {
-    KARAKOY("Karaköy", "Karaköy İskelesi", -14.0f, 56.0f, 35L, 20f),
-    BESIKTAS("Beşiktaş", "Beşiktaş İskelesi", 18.0f, 56.0f, 45L, 24f)
+    KARAKOY(
+        "Karaköy", "Karaköy İskelesi", "Karaköy & Galata",
+        -14.0f, 56.0f, 35L, 16f,
+        "Galata Kulesi & Kamondo Merdivenleri",
+        "Bosphorus Kitap",
+        "Tarihi kurgu, anı & bohem sanat kafeleri (+İlham)"
+    ),
+    BESIKTAS(
+        "Beşiktaş", "Beşiktaş İskelesi", "Beşiktaş / Boğaz",
+        18.0f, 56.0f, 45L, 18f,
+        "Dolmabahçe Sarayı & Çınaraltı Sahili",
+        "Marmara Prestige",
+        "Popüler çok satanlar, Boğaz havası & geniş okur kitlesi"
+    ),
+    USKUDAR(
+        "Üsküdar", "Salacak İskelesi", "Üsküdar & Salacak",
+        4.0f, 55.0f, 30L, 14f,
+        "Kız Kulesi & Salacak Sahil Yolu",
+        "Dergâh & Şehir Monografileri",
+        "Tarih, tasavvuf, şiir & Kız Kulesi manzarası (+İtibar)"
+    ),
+    EMINONU(
+        "Eminönü", "Sirkeci İskelesi", "Tarihi Yarımada / Babıâli",
+        -32.0f, 56.5f, 40L, 20f,
+        "Mısır Çarşısı & Tarihi Sirkeci Garı",
+        "Babıâli Çınar Yayınları",
+        "Büyük dağıtım ağı, yüksek tiraj & polisiye/tarihi roman (+Okur)"
+    ),
+    ADALAR(
+        "Büyükada", "Büyükada İskelesi", "Prens Adaları",
+        38.0f, 43.5f, 65L, 24f,
+        "Tarihi Ahşap Köşkler & Çam Ormanı",
+        "Ada Esintisi Yayınları",
+        "Ada hikâyeleri, sessizlik, sahil bisikleti & derin odak (+%40 İlham)"
+    )
 }
 
 enum class FerrySeatArea(val label: String) {

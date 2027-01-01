@@ -2445,6 +2445,9 @@ class GameViewModel(
         house.name.contains("Bosphorus", ignoreCase = true) -> EditorPersonality.HISTORICAL
         house.name.contains("Anadolu", ignoreCase = true) -> EditorPersonality.INTELLECTUAL
         house.name.contains("Marmara", ignoreCase = true) -> EditorPersonality.COMMERCIAL
+        house.name.contains("Dergâh", ignoreCase = true) || house.name.contains("Dergah", ignoreCase = true) -> EditorPersonality.HISTORICAL
+        house.name.contains("Babıâli", ignoreCase = true) || house.name.contains("Babiali", ignoreCase = true) || house.name.contains("Çınar", ignoreCase = true) -> EditorPersonality.COMMERCIAL
+        house.name.contains("Ada", ignoreCase = true) -> EditorPersonality.LITERARY
         else -> EditorPersonality.MODERN_URBAN
     }
 
@@ -4384,6 +4387,100 @@ class GameViewModel(
         showToast("Güvertede çay & simit! +24 İlham, +18 Açlık", "#C99A4E")
     }
 
+    fun exploreRemoteFerryLandmark() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.FERRY) return
+        val route = session.ferryRoute ?: FerryRoute.KARAKOY
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+
+        val (bonusInsp, bonusRep, bonusFun, message) = when (route) {
+            FerryRoute.USKUDAR -> listOf(
+                28, 14, 16,
+                "Salacak Sahili & Kız Kulesi'ni ziyaret ettin! Boğaz esintisi ve fener ışığı sana büyük bir roman fikri verdi. (+28 İlham, +14 İtibar)"
+            )
+            FerryRoute.EMINONU -> listOf(
+                26, 20, 14,
+                "Tarihi Yarımada, Mısır Çarşısı ve Sirkeci Garı'nı gezdin! Kubbeler ve asırlık çınarlar edebi vizyonunu derinleştirdi. (+26 İlham, +20 İtibar)"
+            )
+            FerryRoute.ADALAR -> listOf(
+                38, 12, 26,
+                "Büyükada çam ormanlarında ve tarihi ahşap köşklerin verandasında dolaştın! Sait Faik tarzı ada esintisi ruhunu tazeledi. (+38 İlham, +26 Eğlence)"
+            )
+            FerryRoute.BESIKTAS -> listOf(
+                22, 14, 16,
+                "Beşiktaş Çarşısı ve Akaretler Sıraevleri'ni gezdin! Canlı Boğaz semti enerjisi sana ilham kattı. (+22 İlham, +14 İtibar)"
+            )
+            FerryRoute.KARAKOY -> listOf(
+                22, 12, 18,
+                "Karaköy sanat galerilerini ve Galata Rıhtımı'nı keşfettin! Modern edebiyat kafelerinde yeni fikirler buldun. (+22 İlham, +18 Eğlence)"
+            )
+        }
+
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "inspiration" to (profile.inspiration + (bonusInsp as Int)).coerceAtMost(100),
+                    "reputation" to (profile.reputation + (bonusRep as Int)),
+                    "funNeed" to (profile.funNeed + (bonusFun as Int)).coerceAtMost(100)
+                )
+            )
+        }
+        VehicleAudioPlayer.playSeagullCry()
+        showToast(message as String, "#2F6E7E")
+    }
+
+    fun openRemoteFerryPublisher() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.FERRY) return
+        val route = session.ferryRoute ?: FerryRoute.KARAKOY
+        val targetVenue = DistrictVenue.entries.firstOrNull { it.publisherHouseName.equals(route.publisherHouseName, ignoreCase = true) }
+            ?: when (route) {
+                FerryRoute.USKUDAR -> DistrictVenue.PUB_DERGAH
+                FerryRoute.EMINONU -> DistrictVenue.PUB_BABIALI_CINAR
+                FerryRoute.ADALAR -> DistrictVenue.PUB_ADA_ESINTISI
+                FerryRoute.BESIKTAS -> DistrictVenue.PUB_BOSPHORUS
+                FerryRoute.KARAKOY -> DistrictVenue.PUB_PERA
+            }
+        openPublisherMeeting(targetVenue)
+    }
+
+    fun writeAtRemoteFerryCafe() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.FERRY) return
+        val route = session.ferryRoute ?: FerryRoute.KARAKOY
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val ms = manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
+
+        if (ms != null) {
+            val nextProgress = (ms.stageProgress + 18).coerceAtMost(100)
+            val nextQuality = (ms.quality + 4).coerceAtMost(100)
+            viewModelScope.launch {
+                repository.updateManuscript(ms.id, mapOf("stageProgress" to nextProgress, "quality" to nextQuality))
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf(
+                        "inspiration" to (profile.inspiration + 22).coerceAtMost(100),
+                        "energy" to (profile.energy - 8).coerceAtLeast(10),
+                        "funNeed" to (profile.funNeed + 14).coerceAtMost(100)
+                    )
+                )
+            }
+            showToast("${route.districtTitle} sahil kafesinde yazdın! “${ms.title}” +%18 ilerleme, +22 İlham", "#C99A4E")
+        } else {
+            viewModelScope.launch {
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf(
+                        "inspiration" to (profile.inspiration + 30).coerceAtMost(100),
+                        "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
+                    )
+                )
+            }
+            showToast("${route.districtTitle} sahil kafesinde yeni notlar aldın! +30 İlham", "#C99A4E")
+        }
+    }
+
     fun exitVehicle() {
         val session = _activeVehicleSession.value ?: return
         val v = vehicles.firstOrNull { it.id == session.vehicleId }
@@ -4713,7 +4810,14 @@ class GameViewModel(
                 val t = (ferryPhaseElapsed / sailDur).coerceIn(0f, 1f)
                 val startZ = dockZ + 4.5f
                 val endZ = destZ - 4.0f
-                val arc = kotlin.math.sin(t * kotlin.math.PI.toFloat()) * if (route == FerryRoute.KARAKOY) -3.5f else 3.5f
+                val arcMag = when (route) {
+                    FerryRoute.KARAKOY -> -3.8f
+                    FerryRoute.BESIKTAS -> 3.5f
+                    FerryRoute.USKUDAR -> 2.2f
+                    FerryRoute.EMINONU -> -4.5f
+                    FerryRoute.ADALAR -> 4.8f
+                }
+                val arc = kotlin.math.sin(t * kotlin.math.PI.toFloat()) * arcMag
                 val tx = dockX + (destX - dockX) * t + arc
                 val tz = startZ + (endZ - startZ) * t
                 v.headingRad = atan2(tx - v.x, tz - v.z)
@@ -4742,14 +4846,25 @@ class GameViewModel(
                     ferryPhaseElapsed = 0f
                     val profile = (profileState.value as? ProfileUiState.Ready)?.profile
                     if (profile != null) {
+                        val (bonusInsp, bonusRep, bonusFun) = when (route) {
+                            FerryRoute.USKUDAR -> Triple(24, 12, 10)
+                            FerryRoute.EMINONU -> Triple(22, 16, 8)
+                            FerryRoute.ADALAR -> Triple(35, 10, 24)
+                            FerryRoute.BESIKTAS -> Triple(20, 14, 12)
+                            FerryRoute.KARAKOY -> Triple(18, 8, 14)
+                        }
                         viewModelScope.launch {
                             repository.updateProfileFields(
                                 currentUserId,
-                                mapOf("inspiration" to (profile.inspiration + 18).coerceAtMost(100))
+                                mapOf(
+                                    "inspiration" to (profile.inspiration + bonusInsp).coerceAtMost(100),
+                                    "reputation" to (profile.reputation + bonusRep),
+                                    "funNeed" to (profile.funNeed + bonusFun).coerceAtMost(100)
+                                )
                             )
                         }
                     }
-                    showToast("${route.destinationPier}'ne yanaşıldı! (+18 İlham)", "#2F6E7E")
+                    showToast("${route.destinationPier}'ne yanaşıldı! (${route.perkDescription})", "#2F6E7E")
                 }
             }
             FerryPhase.DOCKED_REMOTE -> {
@@ -4764,7 +4879,14 @@ class GameViewModel(
                 v.rampOpen = (v.rampOpen - rawDt * 1.6f).coerceAtLeast(0f)
                 val sailDur = (route.voyageDurationSec * 0.6f).coerceAtLeast(10f)
                 val t = (ferryPhaseElapsed / sailDur).coerceIn(0f, 1f)
-                val arc = kotlin.math.sin(t * kotlin.math.PI.toFloat()) * if (route == FerryRoute.KARAKOY) 3.5f else -3.5f
+                val arcMag = when (route) {
+                    FerryRoute.KARAKOY -> 3.8f
+                    FerryRoute.BESIKTAS -> -3.5f
+                    FerryRoute.USKUDAR -> -2.2f
+                    FerryRoute.EMINONU -> 4.5f
+                    FerryRoute.ADALAR -> -4.8f
+                }
+                val arc = kotlin.math.sin(t * kotlin.math.PI.toFloat()) * arcMag
                 val tx = destX + (dockX - destX) * t + arc
                 val tz = destZ + (dockZ - destZ) * t
                 v.headingRad = atan2(tx - v.x, tz - v.z)

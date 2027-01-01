@@ -597,6 +597,9 @@ fun GameWorldScreen(
                     onSelectFerrySeatArea = viewModel::selectFerrySeatArea,
                     onStartFerryNow = viewModel::startFerryVoyageNow,
                     onEnjoyTeaSimit = viewModel::enjoyFerryTeaAndSimit,
+                    onExploreRemoteLandmark = viewModel::exploreRemoteFerryLandmark,
+                    onOpenRemotePublisher = viewModel::openRemoteFerryPublisher,
+                    onWriteAtRemoteCafe = viewModel::writeAtRemoteFerryCafe,
                     onExitVehicle = viewModel::exitVehicle,
                     modifier = Modifier.fillMaxSize()
                 )

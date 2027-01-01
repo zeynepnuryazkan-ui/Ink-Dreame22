@@ -391,13 +391,22 @@ class FurnitureAndCity3DRenderer(
     }
 
     private fun drawOppositeShore(vpMatrix: FloatArray, timeSec: Float) {
-        // Distant opposite European shore strip
+        val stoneCol = floatArrayOf(0.74f, 0.70f, 0.63f, 1f)
+        val stoneDark = floatArrayOf(0.48f, 0.45f, 0.40f, 1f)
+        val mosqueDomeCol = floatArrayOf(0.45f, 0.52f, 0.55f, 1f)
+        val ottomanBrick = floatArrayOf(0.70f, 0.32f, 0.24f, 1f)
+        val pineGreen = floatArrayOf(0.18f, 0.42f, 0.22f, 1f)
+        val roofTerracotta = floatArrayOf(0.78f, 0.35f, 0.22f, 1f)
+        val warmLamp = floatArrayOf(1.0f, 0.88f, 0.58f, 1f)
+
+        // 1. Distant opposite European & Asian mainland shore strip
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, -0.1f, 67f, sx = 150f, sy = 0.6f, sz = 14f),
+            shader.buildModelMatrix(0f, -0.1f, 68f, sx = 175f, sy = 0.6f, sz = 16f),
             grassDarkCol, specular = 0.03f
         )
-        // Karaköy Pier (-14, 59.5)
+
+        // 2. Karaköy Pier (-14, 59.5) — Galata & Bosphorus Kitap gateway
         shader.drawMesh(
             meshes.cube, vpMatrix,
             shader.buildModelMatrix(-14f, 0.25f, 59.5f, sx = 7.4f, sy = 0.4f, sz = 6.2f),
@@ -408,7 +417,8 @@ class FurnitureAndCity3DRenderer(
             shader.buildModelMatrix(-14f, 2.0f, 62.5f, sx = 6.8f, sy = 3.2f, sz = 4.2f),
             floatArrayOf(0.84f, 0.78f, 0.68f, 1f), specular = 0.1f
         )
-        // Beşiktaş Pier (18, 59.5)
+
+        // 3. Beşiktaş Pier (18, 59.5) — Dolmabahçe & Marmara Prestige gateway
         shader.drawMesh(
             meshes.cube, vpMatrix,
             shader.buildModelMatrix(18f, 0.25f, 59.5f, sx = 7.4f, sy = 0.4f, sz = 6.2f),
@@ -419,16 +429,160 @@ class FurnitureAndCity3DRenderer(
             shader.buildModelMatrix(18f, 2.2f, 62.5f, sx = 7.2f, sy = 3.6f, sz = 4.2f),
             floatArrayOf(0.76f, 0.82f, 0.86f, 1f), specular = 0.12f
         )
-        // Coastal white lighthouse with gently pulsing warm beacon
+
+        // 4. Üsküdar & Salacak Pier (4, 58.5) — Dergâh & Şehir Monografileri gateway
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(4f, 0.25f, 58.5f, sx = 6.8f, sy = 0.4f, sz = 5.8f),
+            woodDark, specular = 0.1f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(4f, 1.9f, 61.2f, sx = 6.4f, sy = 3.0f, sz = 3.8f),
+            whiteMat, specular = 0.18f
+        )
+        shader.drawMesh(
+            meshes.cone, vpMatrix,
+            shader.buildModelMatrix(4f, 3.8f, 61.2f, sx = 6.0f, sy = 1.4f, sz = 3.6f),
+            floatArrayOf(0.25f, 0.52f, 0.44f, 1f), specular = 0.2f
+        )
+
+        // 5. Iconic 3D Kız Kulesi (Maiden's Tower) out in the Bosphorus waves (x = 6.0, z = 46.5)
+        // Stone islet foundation platform
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(6f, 0.16f, 46.5f, sx = 4.8f, sy = 0.38f, sz = 4.8f),
+            stoneDark, specular = 0.08f
+        )
+        // Castle ramparts & courtyard
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(6f, 0.65f, 46.5f, sx = 3.8f, sy = 0.80f, sz = 3.8f),
+            stoneCol, specular = 0.12f
+        )
+        // Octagonal white tower shaft
         shader.drawMesh(
             meshes.cylinder, vpMatrix,
-            shader.buildModelMatrix(2f, 3.4f, 61.5f, sx = 1.6f, sy = 6.8f, sz = 1.6f),
+            shader.buildModelMatrix(6f, 1.85f, 46.5f, sx = 1.4f, sy = 1.8f, sz = 1.4f),
+            whiteMat, specular = 0.25f
+        )
+        // Observation balcony ring
+        shader.drawMesh(
+            meshes.cylinder, vpMatrix,
+            shader.buildModelMatrix(6f, 2.76f, 46.5f, sx = 1.74f, sy = 0.14f, sz = 1.74f),
+            stoneCol, specular = 0.3f
+        )
+        // Conical tower roof spire & brass lantern
+        shader.drawMesh(
+            meshes.cone, vpMatrix,
+            shader.buildModelMatrix(6f, 3.42f, 46.5f, sx = 1.35f, sy = 1.35f, sz = 1.35f),
+            floatArrayOf(0.35f, 0.42f, 0.46f, 1f), specular = 0.35f
+        )
+        shader.drawMesh(
+            meshes.cylinder, vpMatrix,
+            shader.buildModelMatrix(6f, 4.18f, 46.5f, sx = 0.10f, sy = 0.45f, sz = 0.10f),
+            goldMat, specular = 0.8f
+        )
+        // Kız Kulesi pulsing golden beacon lamp across the Bosphorus
+        val kizKulesiPulse = 0.55f + abs(sin(timeSec * 2.2f)) * 0.45f
+        shader.drawMesh(
+            meshes.sphere, vpMatrix,
+            shader.buildModelMatrix(6f, 2.98f, 46.5f, sx = 0.44f, sy = 0.44f, sz = 0.44f),
+            warmLamp, specular = 0.8f, emission = kizKulesiPulse
+        )
+
+        // 6. Eminönü & Sirkeci Pier (-32, 59.5) — Tarihi Yarımada & Babıâli gateway
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(-32f, 0.25f, 59.5f, sx = 7.6f, sy = 0.4f, sz = 6.2f),
+            woodDark, specular = 0.1f
+        )
+        // Ottoman-style Sirkeci terminal hall with brick piers and cream arches
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(-32f, 2.1f, 62.5f, sx = 7.2f, sy = 3.4f, sz = 4.4f),
+            ottomanBrick, specular = 0.15f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(-32f, 2.4f, 60.2f, sx = 4.2f, sy = 2.4f, sz = 0.2f),
+            whiteMat, specular = 0.2f
+        )
+        shader.drawMesh(
+            meshes.cone, vpMatrix,
+            shader.buildModelMatrix(-32f, 4.05f, 62.5f, sx = 6.4f, sy = 1.2f, sz = 3.8f),
+            floatArrayOf(0.24f, 0.48f, 0.36f, 1f), specular = 0.25f
+        )
+        // Monumental Tarihi Yarımada Mosque skyline on the western hill (-32, 67.5)
+        shader.drawMesh(
+            meshes.sphere, vpMatrix,
+            shader.buildModelMatrix(-32f, 4.8f, 67.5f, sx = 5.2f, sy = 4.2f, sz = 5.2f),
+            mosqueDomeCol, specular = 0.3f
+        )
+        for (mx in floatArrayOf(-35.8f, -28.2f)) {
+            shader.drawMesh(
+                meshes.cylinder, vpMatrix,
+                shader.buildModelMatrix(mx, 4.6f, 67.5f, sx = 0.38f, sy = 9.2f, sz = 0.38f),
+                stoneCol, specular = 0.2f
+            )
+            shader.drawMesh(
+                meshes.cone, vpMatrix,
+                shader.buildModelMatrix(mx, 9.4f, 67.5f, sx = 0.44f, sy = 1.4f, sz = 0.44f),
+                mosqueDomeCol, specular = 0.35f
+            )
+        }
+
+        // 7. Prens Adaları (Büyükada & Heybeliada) (38, 44.5) — Ada Esintisi gateway
+        // Lush green pine-covered island hill in southeastern Marmara
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(38f, 0.12f, 45.0f, sx = 14.5f, sy = 0.45f, sz = 11.0f),
+            sandCol, specular = 0.05f
+        )
+        shader.drawMesh(
+            meshes.sphere, vpMatrix,
+            shader.buildModelMatrix(39f, 1.4f, 47.5f, sx = 13.0f, sy = 3.4f, sz = 9.5f),
+            pineGreen, specular = 0.02f
+        )
+        // Victorian white wooden island mansion with veranda & terracotta roof
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(37.5f, 1.9f, 46.2f, sx = 3.6f, sy = 2.4f, sz = 2.8f),
+            whiteMat, specular = 0.3f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(37.5f, 3.4f, 46.2f, sx = 4.0f, sy = 0.7f, sz = 3.2f),
+            roofTerracotta, specular = 0.2f
+        )
+        // Büyükada wooden pier jetty
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(38f, 0.25f, 43.5f, sx = 5.4f, sy = 0.4f, sz = 4.6f),
+            woodLight, specular = 0.12f
+        )
+        // Nostalgic island pier clock pavilion
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(38f, 1.6f, 45.2f, sx = 3.8f, sy = 2.4f, sz = 2.2f),
+            floatArrayOf(0.96f, 0.92f, 0.84f, 1f), specular = 0.2f
+        )
+        shader.drawMesh(
+            meshes.cone, vpMatrix,
+            shader.buildModelMatrix(38f, 3.0f, 45.2f, sx = 3.4f, sy = 1.1f, sz = 2.0f),
+            floatArrayOf(0.28f, 0.55f, 0.65f, 1f), specular = 0.35f
+        )
+
+        // 8. Coastal white lighthouse with gently pulsing warm beacon (x = -2.0, z = 62.0)
+        shader.drawMesh(
+            meshes.cylinder, vpMatrix,
+            shader.buildModelMatrix(-2f, 3.4f, 62f, sx = 1.6f, sy = 6.8f, sz = 1.6f),
             whiteMat, specular = 0.2f
         )
         val beaconPulse = 0.45f + abs(sin(timeSec * 1.8f)) * 0.5f
         shader.drawMesh(
             meshes.sphere, vpMatrix,
-            shader.buildModelMatrix(2f, 7.2f, 61.5f, sx = 0.9f, sy = 0.9f, sz = 0.9f),
+            shader.buildModelMatrix(-2f, 7.2f, 62f, sx = 0.9f, sy = 0.9f, sz = 0.9f),
             roadLineCol, specular = 0.8f, emission = beaconPulse
         )
     }

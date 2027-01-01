@@ -22,11 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Chair
 import androidx.compose.material.icons.rounded.Deck
 import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExitToApp
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.LocalTaxi
@@ -129,6 +132,9 @@ fun ActiveVehicleHud(
     onSelectFerrySeatArea: (FerrySeatArea) -> Unit = {},
     onStartFerryNow: () -> Unit,
     onEnjoyTeaSimit: () -> Unit,
+    onExploreRemoteLandmark: () -> Unit = {},
+    onOpenRemotePublisher: () -> Unit = {},
+    onWriteAtRemoteCafe: () -> Unit = {},
     onExitVehicle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -140,6 +146,9 @@ fun ActiveVehicleHud(
             onSelectSeatArea = onSelectFerrySeatArea,
             onStartNow = onStartFerryNow,
             onEnjoyTeaSimit = onEnjoyTeaSimit,
+            onExploreRemoteLandmark = onExploreRemoteLandmark,
+            onOpenRemotePublisher = onOpenRemotePublisher,
+            onWriteAtRemoteCafe = onWriteAtRemoteCafe,
             onExit = onExitVehicle,
             modifier = modifier
         )
@@ -410,6 +419,9 @@ private fun FerryDeckHud(
     onSelectSeatArea: (FerrySeatArea) -> Unit = {},
     onStartNow: () -> Unit,
     onEnjoyTeaSimit: () -> Unit,
+    onExploreRemoteLandmark: () -> Unit = {},
+    onOpenRemotePublisher: () -> Unit = {},
+    onWriteAtRemoteCafe: () -> Unit = {},
     onExit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -476,31 +488,114 @@ private fun FerryDeckHud(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (phase == FerryPhase.BOARDING || phase == FerryPhase.DOCKED_REMOTE) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FerryRoute.entries.forEach { r ->
                         val active = r == route
                         Surface(
                             onClick = { onSelectRoute(r) },
-                            shape = RoundedCornerShape(50),
+                            shape = RoundedCornerShape(16.dp),
                             color = if (active) MarmaraTeal else InkNavyDeep.copy(alpha = 0.88f),
-                            border = BorderStroke(1.dp, if (active) BrassGold else ParchmentBorder.copy(alpha = 0.4f)),
+                            border = BorderStroke(1.2.dp, if (active) BrassGold else ParchmentBorder.copy(alpha = 0.45f)),
                             modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
+                                .height(52.dp)
+                                .testTag("ferry_route_${r.name.lowercase()}")
                         ) {
-                            Row(
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.Center
                             ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = r.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ParchmentLight,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "${r.fare} ₺",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BrassGold,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                                 Text(
-                                    text = "${r.label} (${r.fare} ₺)",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = r.landmarkName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ParchmentLight.copy(alpha = 0.8f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (phase == FerryPhase.DOCKED_REMOTE) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = InkNavyDeep.copy(alpha = 0.94f),
+                    border = BorderStroke(1.3.dp, BrassGold),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "⚓ ${route.destinationPier} (${route.districtTitle})",
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = ParchmentLight,
                                     fontWeight = FontWeight.Bold
                                 )
+                                Text(
+                                    text = "📍 ${route.landmarkName} · 🏛 ${route.publisherHouseName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BrassGold
+                                )
                             }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DriveTogglePill(
+                                icon = Icons.Rounded.Explore,
+                                label = "Gez: ${route.landmarkName}",
+                                active = true,
+                                activeColor = BrassGold,
+                                darkContentWhenActive = true,
+                                testTag = "ferry_explore_landmark_button",
+                                onClick = onExploreRemoteLandmark
+                            )
+                            DriveTogglePill(
+                                icon = Icons.Rounded.AutoStories,
+                                label = "Yayınevi: ${route.publisherHouseName}",
+                                active = true,
+                                activeColor = ModaSage,
+                                darkContentWhenActive = true,
+                                testTag = "ferry_remote_publisher_button",
+                                onClick = onOpenRemotePublisher
+                            )
+                            DriveTogglePill(
+                                icon = Icons.Rounded.Edit,
+                                label = "Sahil Kafesinde Yaz",
+                                active = true,
+                                activeColor = MarmaraTeal,
+                                testTag = "ferry_write_remote_cafe_button",
+                                onClick = onWriteAtRemoteCafe
+                            )
                         }
                     }
                 }
