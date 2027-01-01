@@ -543,7 +543,8 @@ enum class DistrictVenue(
     PHARMACY("Moda Eczanesi", "İlaç, vitamin & hijyen seti", -31.5f, 0.0f, 6.4f, 5.4f, 4.6f, "#2E8B57", "#F6FAF7", "Kadıköy–Moda"),
     WORKPLACE("İş & Teknoloji Plazası", "İşçi, Gamer & Mühendis çalışma ofisleri", 20.0f, 0.0f, 7.8f, 6.4f, 11.2f, "#2B4C7E", "#DCE4EC", "Merkez Bulvar"),
     COURTHOUSE("İstanbul Adliyesi", "Hakim davaları & Mal Ayrılığı sözleşmesi", 30.0f, 0.0f, 8.2f, 6.8f, 8.4f, "#8C6B32", "#EFECE6", "Merkez Bulvar"),
-    CINEMA("Moda Sineması", "Vizyon filmleri, patlamış mısır & eğlence", 43.2f, 16.6f, 8.0f, 6.2f, 6.4f, "#8F2438", "#2B2330", "Kadıköy Sahil")
+    CINEMA("Moda Sineması", "Vizyon filmleri, patlamış mısır & eğlence", 43.2f, 16.6f, 8.0f, 6.2f, 6.4f, "#8F2438", "#2B2330", "Kadıköy Sahil"),
+    HAYDARPASA_STATION("Haydarpaşa & Sirkeci Garı", "Uluslararası ekspres trenler & yurtdışı bilet gişesi", 0.0f, -31.5f, 12.8f, 5.8f, 9.6f, "#8C4A32", "#EFE6D4", "Tarihi Gar")
 }
 
 // Compatibility alias for existing panels referencing VenueId/IstanbulDistrict
@@ -746,6 +747,7 @@ data class PlayerProfile(
     val homeWallStyle: String = HomeWallStyle.WARM_PLASTER.name,
     val homeTier: Int = 1,
     val appearanceJson: String = "",
+    val visitedCountries: String = "",
     val lastSeenMs: Long = 0L,
     val createdAtMs: Long = System.currentTimeMillis(),
     val updatedAtMs: Long = System.currentTimeMillis()
@@ -753,6 +755,11 @@ data class PlayerProfile(
     fun traitList(): List<SimTrait> = personalityTraits
         .split(",")
         .mapNotNull { code -> SimTrait.entries.firstOrNull { it.name == code.trim() } }
+
+    fun visitedCountryList(): List<String> = visitedCountries
+        .split(",")
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
 
     fun careerEnum(): SimCareer =
         SimCareer.entries.firstOrNull { it.name == careerId } ?: SimCareer.WRITER
@@ -812,7 +819,11 @@ val TURKISH_PUBLISHERS = listOf(
     PublisherHouse("Marmara Prestige", "Çok Satan & Çeviri Adayı", 72, 18, 38000, "Kemal Soylu", "Beşiktaş / Boğaz", "#1B2A38"),
     PublisherHouse("Dergâh & Şehir Monografileri", "Tarih, Şiir & Şehir Kültürü", 50, 14, 16000, "Şinasi Efendi", "Üsküdar / Salacak", "#2A6E55"),
     PublisherHouse("Babıâli Çınar Yayınları", "Büyük Dağıtım & Tarihi Roman", 65, 17, 32000, "Server Bey", "Eminönü / Babıâli", "#8A4E28"),
-    PublisherHouse("Ada Esintisi Yayınları", "Ada Hikâyeleri & Doğa Edebiyatı", 42, 13, 14000, "Reşat Nuri Bey", "Büyükada / Adalar", "#3B7A8C")
+    PublisherHouse("Ada Esintisi Yayınları", "Ada Hikâyeleri & Doğa Edebiyatı", 42, 13, 14000, "Reşat Nuri Bey", "Büyükada / Adalar", "#3B7A8C"),
+    PublisherHouse("Balkan Folio Press", "Balkan Edebiyatı & Çeviri Seçkisi", 45, 16, 28000, "Elena Petrova", "Sofya & Bükreş", "#3E6B5C"),
+    PublisherHouse("Donau Literaturhaus", "Orta Avrupa Klasikleri & Deneme", 58, 18, 44000, "Lukas Weber", "Viyana & Budapeşte", "#8E5C3E"),
+    PublisherHouse("Éditions Lumière Paris", "Dünya Edebiyatı & Ödüllü Roman", 68, 22, 68000, "Claire Moreau", "Paris & Milano", "#7C3E4F"),
+    PublisherHouse("Caucasus İpek Yolu Yayınları", "Doğu-Batı Köprüsü & Şehir Anıları", 50, 17, 34000, "Nino Beridze", "Tiflis & Bakü", "#2F6E7E")
 )
 
 data class RingOption(
@@ -911,6 +922,7 @@ data class Manuscript(
     val revisionNote: String = "",
     val signingEventDone: Boolean = false,
     val pendingRoyalty: Int = 0,
+    val translatedLanguages: String = "",
     val createdAtMs: Long = System.currentTimeMillis(),
     val updatedAtMs: Long = System.currentTimeMillis()
 ) {
@@ -919,6 +931,11 @@ data class Manuscript(
 
     fun modeEnum(): PublisherMode =
         PublisherMode.entries.firstOrNull { it.name == publisherMode } ?: PublisherMode.TRADITIONAL
+
+    fun translatedLanguageList(): List<String> = translatedLanguages
+        .split(",")
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
 }
 
 data class PlayerPresence(
@@ -1044,7 +1061,7 @@ data class GameToast(
 )
 
 enum class VehicleKind {
-    CAR, TAXI, TRAM, VAN, FERRY
+    CAR, TAXI, TRAM, VAN, FERRY, EXPRESS_TRAIN
 }
 
 data class VehicleState(
@@ -1140,6 +1157,98 @@ enum class FerrySeatArea(val label: String) {
     SALOON("İç Salon")
 }
 
+enum class TrainPhase(val label: String) {
+    AT_TERMINAL("Garda · Biniş"),
+    DEPARTING_ISTANBUL("İstanbul'dan Ayrılıyor"),
+    CROSSING_BORDERS("Sınırlar Aşılıyor"),
+    ARRIVING_FOREIGN("Yabancı Gara Yaklaşıyor"),
+    DOCKED_FOREIGN("Yurtdışı Garında"),
+    RETURNING_ISTANBUL("İstanbul'a Dönüş")
+}
+
+enum class TrainCarArea(val label: String) {
+    COMPARTMENT("Yataklı Kompartıman"),
+    DINING_CAR("Restoran Vagonu"),
+    PANORAMA_LOUNGE("Panoramik Salon")
+}
+
+enum class InternationalTrainRoute(
+    val cityTitle: String,
+    val countryLabel: String,
+    val countryCodes: String,
+    val departureTerminal: String,
+    val destinationStation: String,
+    val languageName: String,
+    val fare: Long,
+    val minReputation: Int,
+    val voyageDurationSec: Float,
+    val landmarkName: String,
+    val publisherHouseName: String,
+    val writingMultiplierLabel: String,
+    val accentHex: String
+) {
+    SOFIA_BUCHAREST(
+        cityTitle = "Sofya & Bükreş",
+        countryLabel = "Bulgaristan · Romanya",
+        countryCodes = "BG · RO",
+        departureTerminal = "Sirkeci Garı (Avrupa)",
+        destinationStation = "Sofya Merkez & Bükreş Nord",
+        languageName = "Bulgarca & Rumence",
+        fare = 420L,
+        minReputation = 10,
+        voyageDurationSec = 16f,
+        landmarkName = "Aleksandr Nevski & Zafer Takı",
+        publisherHouseName = "Balkan Folio Press",
+        writingMultiplierLabel = "+%30 Balkan İlhamı",
+        accentHex = "#3E6B5C"
+    ),
+    VIENNA_BUDAPEST(
+        cityTitle = "Viyana & Budapeşte",
+        countryLabel = "Avusturya · Macaristan",
+        countryCodes = "AT · HU",
+        departureTerminal = "Sirkeci Garı (Avrupa)",
+        destinationStation = "Wien Hauptbahnhof",
+        languageName = "Almanca & Macarca",
+        fare = 680L,
+        minReputation = 25,
+        voyageDurationSec = 20f,
+        landmarkName = "Viyana Devlet Operası & Tuna",
+        publisherHouseName = "Donau Literaturhaus",
+        writingMultiplierLabel = "+%45 Orta Avrupa İlhamı",
+        accentHex = "#8E5C3E"
+    ),
+    PARIS_MILAN(
+        cityTitle = "Paris & Milano",
+        countryLabel = "Fransa · İtalya",
+        countryCodes = "FR · IT",
+        departureTerminal = "Sirkeci Garı (Şark Ekspresi)",
+        destinationStation = "Paris Gare de Lyon",
+        languageName = "Fransızca & İtalyanca",
+        fare = 1150L,
+        minReputation = 55,
+        voyageDurationSec = 24f,
+        landmarkName = "Eyfel Silüeti & Montmartre",
+        publisherHouseName = "Éditions Lumière Paris",
+        writingMultiplierLabel = "+%65 Şark Ekspresi İlhamı",
+        accentHex = "#7C3E4F"
+    ),
+    TBILISI_BAKU(
+        cityTitle = "Tiflis & Bakü",
+        countryLabel = "Gürcistan · Azerbaycan",
+        countryCodes = "GE · AZ",
+        departureTerminal = "Haydarpaşa Garı (Anadolu)",
+        destinationStation = "Tiflis Merkez & Bakü Garı",
+        languageName = "Gürcüce & Azerbaycanca",
+        fare = 540L,
+        minReputation = 15,
+        voyageDurationSec = 18f,
+        landmarkName = "Narikala Kalesi & Bakü Bulvarı",
+        publisherHouseName = "Caucasus İpek Yolu Yayınları",
+        writingMultiplierLabel = "+%38 Kafkas İlhamı",
+        accentHex = "#2F6E7E"
+    )
+}
+
 data class ActiveVehicleSession(
     val vehicleId: Int,
     val kind: VehicleKind,
@@ -1154,6 +1263,12 @@ data class ActiveVehicleSession(
     val ferryProgress: Float = 0f,
     val ferrySeatArea: FerrySeatArea = FerrySeatArea.OPEN_DECK,
     val teaSimitEnjoyed: Boolean = false,
+    val trainPhase: TrainPhase? = null,
+    val trainRoute: InternationalTrainRoute? = null,
+    val trainProgress: Float = 0f,
+    val trainCarArea: TrainCarArea = TrainCarArea.COMPARTMENT,
+    val diningCarEnjoyed: Boolean = false,
+    val borderStamped: Boolean = false,
     val statusText: String = "",
     val taxiMeterFare: Long = 0L
 )

@@ -101,6 +101,8 @@ import com.example.ui.world.parseHexColor
 private val MAP_FILTERS = listOf(
     "Tümü",
     "Yayınevleri",
+    "Tarihi Gar",
+    "Boğaz & Adalar",
     "Kadıköy–Moda",
     "Cağaloğlu",
     "Beyoğlu",
@@ -122,6 +124,20 @@ fun IstanbulDistrictMapSheet(
         when (selectedFilter) {
             "Tümü" -> venues
             "Yayınevleri" -> venues.filter { it.isPublisher }
+            "Tarihi Gar" -> venues.filter {
+                it == DistrictVenue.HAYDARPASA_STATION ||
+                    it.districtLabel.contains("Gar", ignoreCase = true) ||
+                    it == DistrictVenue.PIER
+            }
+            "Boğaz & Adalar" -> venues.filter {
+                it.districtLabel.contains("Üsküdar", ignoreCase = true) ||
+                    it.districtLabel.contains("Salacak", ignoreCase = true) ||
+                    it.districtLabel.contains("Eminönü", ignoreCase = true) ||
+                    it.districtLabel.contains("Büyükada", ignoreCase = true) ||
+                    it.districtLabel.contains("Adalar", ignoreCase = true) ||
+                    it.districtLabel.contains("Beşiktaş", ignoreCase = true) ||
+                    it == DistrictVenue.PIER
+            }
             "Kadıköy–Moda" -> venues.filter {
                 it.districtLabel.contains("Kadıköy", ignoreCase = true) ||
                     it.districtLabel.contains("Moda", ignoreCase = true) ||

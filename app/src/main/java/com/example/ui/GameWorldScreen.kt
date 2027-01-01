@@ -62,6 +62,7 @@ import androidx.compose.material.icons.rounded.RotateLeft
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Shower
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Wash
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -96,8 +97,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.DistrictVenue
 import com.example.data.model.FurnitureKind
+import com.example.data.model.InternationalTrainRoute
 import com.example.data.model.PlayerProfile
 import com.example.data.model.SpecialDayTheme
+import com.example.data.model.TrainCarArea
 import com.example.data.model.computeSimMood
 import com.example.data.model.computeWritingMoodBonus
 import com.example.ui.gl.SimsGLSurfaceView
@@ -110,6 +113,8 @@ import com.example.ui.hud.VehicleProximityPill
 import com.example.ui.panels.BuildBuyDock
 import com.example.ui.panels.CinemaSheet
 import com.example.ui.panels.CourthouseSheet
+import com.example.ui.panels.DockedForeignPlazaHud
+import com.example.ui.panels.ForeignPublisherSheet
 import com.example.ui.panels.HospitalSheet
 import com.example.ui.panels.IstanbulDistrictMapSheet
 import com.example.ui.panels.OfflineWelcomeDialog
@@ -119,6 +124,7 @@ import com.example.ui.panels.PublishingSheet
 import com.example.ui.panels.ShowcaseSheet
 import com.example.ui.panels.SimsPieActionCard
 import com.example.ui.panels.SocialSheet
+import com.example.ui.panels.TrainTicketSheet
 import com.example.ui.panels.VisualNovelSheet
 import com.example.ui.panels.WritingDeskOverlay
 import com.example.ui.creator.CharacterCreatorScreen
@@ -195,6 +201,7 @@ fun GameWorldScreen(
     val offlineSummary by viewModel.offlineSummary.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val activeVehicleSession by viewModel.activeVehicleSession.collectAsStateWithLifecycle()
+    val dockedForeignRoute by viewModel.dockedForeignRoute.collectAsStateWithLifecycle()
     val vehiclePrompt by viewModel.vehiclePrompt.collectAsStateWithLifecycle()
     val courthouseSession by viewModel.courthouseSession.collectAsStateWithLifecycle()
     val visualNovelState by viewModel.visualNovelState.collectAsStateWithLifecycle()
@@ -249,7 +256,12 @@ fun GameWorldScreen(
         activeVehicleBob = activeVehicleObj?.bobOffset ?: 0f,
         specialDay = activeSpecialDay,
         ferrySeatArea = activeVehicleSession?.ferrySeatArea ?: com.example.data.model.FerrySeatArea.OPEN_DECK,
-        ferryTeaSimitServed = activeVehicleSession?.teaSimitEnjoyed == true
+        ferryTeaSimitServed = activeVehicleSession?.teaSimitEnjoyed == true,
+        trainCarArea = activeVehicleSession?.trainCarArea ?: TrainCarArea.COMPARTMENT,
+        trainRoute = activeVehicleSession?.trainRoute,
+        trainPhase = activeVehicleSession?.trainPhase,
+        trainDiningServed = activeVehicleSession?.diningCarEnjoyed == true,
+        dockedForeignRoute = dockedForeignRoute
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -302,6 +314,27 @@ fun GameWorldScreen(
                                     Icon(Icons.Rounded.Map, contentDescription = "İstanbul Haritası", tint = BrassGold, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text("İstanbul", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            if (dockedForeignRoute == null) {
+                                Surface(
+                                    onClick = viewModel::openTrainTicketOffice,
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFF7B3B28),
+                                    border = BorderStroke(1.2.dp, BrassGold),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("top_bar_express_train_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.Train, contentDescription = "Ekspres Gar ve Yurtdışı Trenleri", tint = BrassGold, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("Ekspres Gar", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
 
@@ -600,6 +633,14 @@ fun GameWorldScreen(
                     onExploreRemoteLandmark = viewModel::exploreRemoteFerryLandmark,
                     onOpenRemotePublisher = viewModel::openRemoteFerryPublisher,
                     onWriteAtRemoteCafe = viewModel::writeAtRemoteFerryCafe,
+                    onSelectTrainCarArea = viewModel::selectTrainCarArea,
+                    onStartTrainNow = viewModel::startTrainVoyageNow,
+                    onEnjoyTrainDiningCar = viewModel::enjoyTrainDiningCar,
+                    onWriteOnTrain = viewModel::writeOnExpressTrain,
+                    onExploreForeignLandmark = { viewModel.exploreForeignCityLandmark() },
+                    onOpenForeignPublisher = viewModel::openForeignPublisherPanel,
+                    onWriteAtForeignCafe = { viewModel.writeAtForeignCityCafe() },
+                    onDisembarkForeign = viewModel::disembarkOntoForeignPlatform,
                     onExitVehicle = viewModel::exitVehicle,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -636,6 +677,15 @@ fun GameWorldScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (activeDrawer == HudDrawerTab.NONE) {
+                        dockedForeignRoute?.let { foreignRoute ->
+                            DockedForeignPlazaHud(
+                                route = foreignRoute,
+                                onExplore = { viewModel.exploreForeignCityLandmark(foreignRoute) },
+                                onWriteCafe = { viewModel.writeAtForeignCityCafe(foreignRoute) },
+                                onOpenPublisher = viewModel::openForeignPublisherPanel,
+                                onBoardReturnTrain = { viewModel.reboardTrainForReturn(foreignRoute) }
+                            )
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -990,6 +1040,26 @@ fun GameWorldScreen(
                     onSelectOverride = viewModel::selectSpecialDayOverride,
                     onClaimGift = viewModel::claimSpecialDayGift,
                     onPerformTreat = viewModel::performSpecialDayTreat,
+                    onClose = viewModel::closePanel
+                )
+            }
+            ActivePanel.TRAIN_TICKET -> {
+                TrainTicketSheet(
+                    profile = profile,
+                    onSelectRoute = viewModel::boardExpressTrain,
+                    onClose = viewModel::closePanel
+                )
+            }
+            ActivePanel.FOREIGN_PUBLISHER -> {
+                val activeRoute = activeVehicleSession?.trainRoute
+                    ?: dockedForeignRoute
+                    ?: InternationalTrainRoute.SOFIA_BUCHAREST
+                ForeignPublisherSheet(
+                    route = activeRoute,
+                    profile = profile,
+                    manuscripts = manuscripts,
+                    onSignTranslation = viewModel::signForeignTranslationContract,
+                    onOpenDirectPitch = { viewModel.openForeignPublisherMeeting(activeRoute) },
                     onClose = viewModel::closePanel
                 )
             }

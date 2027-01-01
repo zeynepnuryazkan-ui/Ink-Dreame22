@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Pool
 import androidx.compose.material.icons.rounded.SentimentVerySatisfied
 import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material.icons.rounded.WavingHand
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -380,9 +381,11 @@ fun SimsPieActionCard(
                 is WorldTapTarget.Vehicle -> {
                     val vehicle = target.vehicle
                     val isFerry = vehicle.kind == VehicleKind.FERRY
+                    val isTrain = vehicle.kind == VehicleKind.EXPRESS_TRAIN
                     val isTaxi = vehicle.kind == VehicleKind.TAXI
                     val icon = when (vehicle.kind) {
                         VehicleKind.FERRY -> Icons.Rounded.DirectionsBoat
+                        VehicleKind.EXPRESS_TRAIN -> Icons.Rounded.Train
                         VehicleKind.TAXI -> Icons.Rounded.LocalTaxi
                         else -> Icons.Rounded.DirectionsCar
                     }
@@ -397,15 +400,16 @@ fun SimsPieActionCard(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(if (isFerry) MarmaraTeal else BrassGold)
+                                    .background(if (isFerry) MarmaraTeal else if (isTrain) Terracotta else BrassGold)
                             ) {
-                                Icon(icon, contentDescription = null, tint = if (isFerry) SurfaceWhite else InkNavyDeep, modifier = Modifier.size(20.dp))
+                                Icon(icon, contentDescription = null, tint = if (isFerry || isTrain) SurfaceWhite else InkNavyDeep, modifier = Modifier.size(20.dp))
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
                                     text = when {
                                         isFerry -> "Şehir Hatları Vapuru"
+                                        isTrain -> "Uluslararası Ekspres Tren"
                                         isTaxi -> "İstanbul Sarı Taksi"
                                         else -> "Otomobil"
                                     },
@@ -413,7 +417,11 @@ fun SimsPieActionCard(
                                     color = ParchmentLight
                                 )
                                 Text(
-                                    text = if (isFerry) "Karaköy / Beşiktaş seferi · Çay & simit" else "Gaz, fren, direksiyon & otomatik park",
+                                    text = when {
+                                        isFerry -> "Karaköy / Beşiktaş seferi · Çay & simit"
+                                        isTrain -> "Sofya · Viyana · Paris · Tiflis ekspresi"
+                                        else -> "Gaz, fren, direksiyon & otomatik park"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = BrassGold
                                 )
@@ -427,8 +435,8 @@ fun SimsPieActionCard(
                         onClick = { onBoardVehicle(vehicle) },
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isFerry) MarmaraTeal else BrassGold,
-                            contentColor = if (isFerry) SurfaceWhite else InkNavyDeep
+                            containerColor = if (isFerry) MarmaraTeal else if (isTrain) Terracotta else BrassGold,
+                            contentColor = if (isFerry || isTrain) SurfaceWhite else InkNavyDeep
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -438,7 +446,12 @@ fun SimsPieActionCard(
                         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isFerry) "Vapura Bin (35 ₺)" else if (isTaxi) "Taksiye Bin & Sür" else "Arabayı Sür",
+                            text = when {
+                                isFerry -> "Vapura Bin (35 ₺)"
+                                isTrain -> "Bilet Gişesi & Ekspres"
+                                isTaxi -> "Taksiye Bin & Sür"
+                                else -> "Arabayı Sür"
+                            },
                             fontWeight = FontWeight.Bold
                         )
                     }

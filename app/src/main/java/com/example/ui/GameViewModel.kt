@@ -56,6 +56,9 @@ import com.example.data.model.ActiveVehicleSession
 import com.example.data.model.FerryPhase
 import com.example.data.model.FerryRoute
 import com.example.data.model.FerrySeatArea
+import com.example.data.model.InternationalTrainRoute
+import com.example.data.model.TrainCarArea
+import com.example.data.model.TrainPhase
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehiclePrompt
 import com.example.data.model.VehicleState
@@ -99,6 +102,7 @@ import com.example.data.model.resolveWallCollision
 import com.example.data.model.wallEdgeWorldCenter
 import com.example.data.remote.CloudMultiplayerRepository
 import com.example.ui.audio.VehicleAudioPlayer
+import com.example.ui.gl.ForeignPlazaSpot
 import com.example.ui.gl.RayPickResult
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -145,7 +149,9 @@ enum class ActivePanel {
     VISUAL_NOVEL,
     EXPANSION,
     CHARACTER_STUDIO,
-    SPECIAL_DAYS
+    SPECIAL_DAYS,
+    TRAIN_TICKET,
+    FOREIGN_PUBLISHER
 }
 
 enum class HudDrawerTab(val label: String) {
@@ -528,7 +534,8 @@ class GameViewModel(
         VehicleState(6, VehicleKind.CAR, 11.4f, 6f, -33.5f, 10.2f, -1f, 8.0f, "#EAECEF", axisZ = true),
         VehicleState(7, VehicleKind.TRAM, -18f, 11.7f, -60f, 60f, 1f, 5.4f, "#B8292F"),
         VehicleState(8, VehicleKind.FERRY, 0f, 30.8f, -68f, 68f, 1f, 3.6f, "#FAF6EE"),
-        VehicleState(9, VehicleKind.FERRY, 28f, 44.0f, -68f, 68f, -1f, 4.1f, "#EBF2F5")
+        VehicleState(9, VehicleKind.FERRY, 28f, 44.0f, -68f, 68f, -1f, 4.1f, "#EBF2F5"),
+        VehicleState(10, VehicleKind.EXPRESS_TRAIN, 0f, -37.8f, -68f, 68f, 1f, 0f, "#1B2A38")
     )
 
     // Courthouse Judge Trials & Branching Visual Novel Engine
@@ -589,12 +596,16 @@ class GameViewModel(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, detectSpecialDayForDate())
 
 
+    private val _dockedForeignRoute = MutableStateFlow<InternationalTrainRoute?>(null)
+    val dockedForeignRoute = _dockedForeignRoute.asStateFlow()
+
     private var joystickX = 0f
     private var joystickY = 0f
     private var driveThrottleInput = 0f   // -1f (brake/reverse) .. +1f (gas)
     private var driveSteerInput = 0f      // -1f (left) .. +1f (right)
     private var ferryPhaseElapsed = 0f
     private var ferrySeagullCooldown = 0f
+    private var trainPhaseElapsed = 0f
     private var lastAutoHornMs = 0L
     private var taxiDistanceAccum = 0f
     private var walkTarget: Pair<Float, Float>? = null
@@ -603,6 +614,7 @@ class GameViewModel(
     private var pendingFurnitureWithSpouse: Boolean = false
     private var pendingSimInteract: Pair<SimNpcState, SimInteraction>? = null
     private var pendingVenueInteract: DistrictVenue? = null
+    private var pendingForeignSpot: ForeignPlazaSpot? = null
     private var playerStuckTimer = 0f
     private var publishingTickAccum = 0f
     private var savedSpeedBeforeSleep: SimSpeed? = null
@@ -831,6 +843,10 @@ class GameViewModel(
                         }
                         if (yieldStop) continue
 
+                        if (v.kind == VehicleKind.EXPRESS_TRAIN) {
+                            // Keep International Express Train parked cleanly at terminal when idle
+                            continue
+                        }
                         var nextX = v.x
                         var nextZ = v.z
                         if (v.axisZ) {
@@ -930,7 +946,20 @@ class GameViewModel(
                                 }
                                 pendingVenueInteract?.let { venue ->
                                     pendingVenueInteract = null
-                                    executeVenueInteraction(venue)
+                                    val ferryRoute = ferryRouteForVenue(venue)
+                                    if (ferryRoute != null) {
+                                        boardFerry(ferryRoute)
+                                    } else {
+                                        executeVenueInteraction(venue)
+                                    }
+                                }
+                                pendingForeignSpot?.let { spot ->
+                                    pendingForeignSpot = null
+                                    when (spot) {
+                                        ForeignPlazaSpot.CAFE -> writeAtForeignCityCafe()
+                                        ForeignPlazaSpot.PUBLISHER -> openForeignPublisherPanel()
+                                        ForeignPlazaSpot.LANDMARK -> exploreForeignCityLandmark()
+                                    }
                                 }
                             }
                         }
@@ -938,9 +967,14 @@ class GameViewModel(
 
                     val mag = hypot(worldMx, worldMz)
                     if (mag > 0.08f) {
+                        val inForeign = _dockedForeignRoute.value != null
+                        val minWalkX = if (inForeign) -17f else -56f
+                        val maxWalkX = if (inForeign) 17f else 56f
+                        val minWalkZ = if (inForeign) -83f else -40f
+                        val maxWalkZ = if (inForeign) -64f else 29f
                         val moveSpeed = (if (_isSprinting.value) 7.4f else 4.2f) * speedMul.coerceAtLeast(1f)
-                        val rawNextX = (_playerX.value + worldMx * moveSpeed * rawDt).coerceIn(-56f, 56f)
-                        val rawNextZ = (_playerZ.value + worldMz * moveSpeed * rawDt).coerceIn(-40f, 29f)
+                        val rawNextX = (_playerX.value + worldMx * moveSpeed * rawDt).coerceIn(minWalkX, maxWalkX)
+                        val rawNextZ = (_playerZ.value + worldMz * moveSpeed * rawDt).coerceIn(minWalkZ, maxWalkZ)
                         val (wallResolvedX, wallResolvedZ) = resolveWallCollision(
                             oldX = _playerX.value,
                             oldZ = _playerZ.value,
@@ -964,8 +998,8 @@ class GameViewModel(
                                 // Escape nudge perpendicular to blocked direction so player never stalls on corners
                                 val nudgeX = _playerX.value - worldMz * 0.55f
                                 val nudgeZ = _playerZ.value + worldMx * 0.55f
-                                _playerX.value = nudgeX.coerceIn(-56f, 56f)
-                                _playerZ.value = nudgeZ.coerceIn(-40f, 29f)
+                                _playerX.value = nudgeX.coerceIn(minWalkX, maxWalkX)
+                                _playerZ.value = nudgeZ.coerceIn(minWalkZ, maxWalkZ)
                                 playerStuckTimer = 0f
                             }
                         } else {
@@ -1456,6 +1490,24 @@ class GameViewModel(
             is RayPickResult.PickedVehicle -> {
                 _worldTapTarget.value = WorldTapTarget.Vehicle(result.vehicle)
             }
+            is RayPickResult.PickedForeignSpot -> {
+                _worldTapTarget.value = null
+                pendingFurnitureUse = null
+                pendingSimInteract = null
+                pendingVenueInteract = null
+                pendingForeignSpot = result.spot
+                val (tx, tz) = when (result.spot) {
+                    ForeignPlazaSpot.CAFE -> -9.5f to -70.6f
+                    ForeignPlazaSpot.PUBLISHER -> 9.5f to -70.8f
+                    ForeignPlazaSpot.LANDMARK -> 0.0f to -76.0f
+                }
+                setPlayerWalkDestination(tx, tz)
+                _activeActionLabel.value = when (result.spot) {
+                    ForeignPlazaSpot.CAFE -> "Yazarlar Kafesi'ne yürünüyor"
+                    ForeignPlazaSpot.PUBLISHER -> "Yabancı Yayınevi'ne yürünüyor"
+                    ForeignPlazaSpot.LANDMARK -> "Şehir Anıtı'na yürünüyor"
+                }
+            }
             is RayPickResult.PickedPool -> {
                 _worldTapTarget.value = WorldTapTarget.SwimmingPool
             }
@@ -1464,7 +1516,11 @@ class GameViewModel(
                 pendingFurnitureUse = null
                 pendingSimInteract = null
                 pendingVenueInteract = null
-                setPlayerWalkDestination(result.x.coerceIn(-55f, 55f), result.z.coerceIn(-39f, 28f))
+                pendingForeignSpot = null
+                val inForeign = _dockedForeignRoute.value != null
+                val targetX = if (inForeign) result.x.coerceIn(-17f, 17f) else result.x.coerceIn(-55f, 55f)
+                val targetZ = if (inForeign) result.z.coerceIn(-83f, -64f) else result.z.coerceIn(-39f, 28f)
+                setPlayerWalkDestination(targetX, targetZ)
             }
             else -> Unit
         }
@@ -2340,10 +2396,28 @@ class GameViewModel(
         }
     }
 
+    private fun ferryRouteForVenue(venue: DistrictVenue): FerryRoute? = when (venue) {
+        DistrictVenue.PUB_DERGAH -> FerryRoute.USKUDAR
+        DistrictVenue.PUB_BABIALI_CINAR -> FerryRoute.EMINONU
+        DistrictVenue.PUB_ADA_ESINTISI -> FerryRoute.ADALAR
+        else -> null
+    }
+
     fun walkToVenueAndUse(venue: DistrictVenue) {
         _worldTapTarget.value = null
         if (_activePanel.value == ActivePanel.WORLD_MAP) {
             _activePanel.value = ActivePanel.NONE
+        }
+        if (_dockedForeignRoute.value != null) {
+            showToast("Önce trene dönerek İstanbul'a geçmelisin.", "#C99A4E")
+            return
+        }
+        val ferryRoute = ferryRouteForVenue(venue)
+        if (ferryRoute != null) {
+            pendingVenueInteract = venue
+            setPlayerWalkDestination(DistrictVenue.PIER.x, DistrictVenue.PIER.z - 2f)
+            _activeActionLabel.value = "${ferryRoute.destinationPier} vapuru için İskele'ye yürünüyor"
+            return
         }
         pendingVenueInteract = venue
         val doorZ = if (venue == DistrictVenue.PIER) venue.z - 2f else venue.z + venue.depth * 0.5f + 1.4f
@@ -2354,6 +2428,15 @@ class GameViewModel(
     fun travelToVenue(venue: DistrictVenue) {
         _worldTapTarget.value = null
         _activePanel.value = ActivePanel.NONE
+        if (_dockedForeignRoute.value != null) {
+            _dockedForeignRoute.value = null
+        }
+        val ferryRoute = ferryRouteForVenue(venue)
+        if (ferryRoute != null) {
+            boardFerry(ferryRoute)
+            showToast("${ferryRoute.destinationPier} · ${venue.title} için vapur seferi başlatılıyor!", "#2F6E7E")
+            return
+        }
         val doorZ = if (venue == DistrictVenue.PIER) venue.z - 2f else venue.z + venue.depth * 0.5f + 1.4f
         _playerX.value = venue.x
         _playerZ.value = doorZ
@@ -2434,6 +2517,7 @@ class GameViewModel(
             DistrictVenue.HOSPITAL -> _activePanel.value = ActivePanel.HOSPITAL
             DistrictVenue.PHARMACY -> _activePanel.value = ActivePanel.PHARMACY
             DistrictVenue.CINEMA -> _activePanel.value = ActivePanel.CINEMA
+            DistrictVenue.HAYDARPASA_STATION -> _activePanel.value = ActivePanel.TRAIN_TICKET
             else -> Unit
         }
     }
@@ -2448,6 +2532,9 @@ class GameViewModel(
         house.name.contains("Dergâh", ignoreCase = true) || house.name.contains("Dergah", ignoreCase = true) -> EditorPersonality.HISTORICAL
         house.name.contains("Babıâli", ignoreCase = true) || house.name.contains("Babiali", ignoreCase = true) || house.name.contains("Çınar", ignoreCase = true) -> EditorPersonality.COMMERCIAL
         house.name.contains("Ada", ignoreCase = true) -> EditorPersonality.LITERARY
+        house.name.contains("Balkan", ignoreCase = true) || house.name.contains("Lumière", ignoreCase = true) -> EditorPersonality.LITERARY
+        house.name.contains("Donau", ignoreCase = true) -> EditorPersonality.INTELLECTUAL
+        house.name.contains("Caucasus", ignoreCase = true) -> EditorPersonality.HISTORICAL
         else -> EditorPersonality.MODERN_URBAN
     }
 
@@ -2651,9 +2738,10 @@ class GameViewModel(
         }
     }
 
-    fun openPublisherMeeting(venue: DistrictVenue) {
+    fun openPublisherMeeting(venue: DistrictVenue, houseOverride: PublisherHouse? = null) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
-        val house = TURKISH_PUBLISHERS.firstOrNull { it.name.equals(venue.publisherHouseName, ignoreCase = true) }
+        val house = houseOverride
+            ?: TURKISH_PUBLISHERS.firstOrNull { it.name.equals(venue.publisherHouseName, ignoreCase = true) }
             ?: TURKISH_PUBLISHERS.first()
         val personality = personalityForHouse(house)
         val firstDraft = manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
@@ -3231,7 +3319,15 @@ class GameViewModel(
         _worldTapTarget.value = null
         _isSeated.value = false
         _isSleeping.value = false
+        _dockedForeignRoute.value = null
         _activePanel.value = ActivePanel.NONE
+        vehicles.firstOrNull { it.kind == VehicleKind.EXPRESS_TRAIN }?.let { train ->
+            train.x = 0f
+            train.z = -37.8f
+            train.headingRad = (kotlin.math.PI * 0.5).toFloat()
+            train.currentSpeed = 0f
+            train.isPlayerControlled = false
+        }
         _playerX.value = FRONT_DOOR_X
         _playerZ.value = 4.0f
         walkTarget = null
@@ -3854,7 +3950,7 @@ class GameViewModel(
     }
 
     private fun isVehicleBlockedByStructure(nx: Float, nz: Float, v: VehicleState): Boolean {
-        if (v.kind == VehicleKind.FERRY) return false
+        if (v.kind == VehicleKind.FERRY || v.kind == VehicleKind.EXPRESS_TRAIN) return false
         val halfX = if (v.axisZ) 0.85f else if (v.kind == VehicleKind.TRAM) 2.65f else 1.45f
         val halfZ = if (v.axisZ) 1.45f else 0.85f
         // Protect home lot & yard + Villa/Yali east swimming pool (X ∈ [-8.85, 9.55], Z ∈ [-7.2, 7.2])
@@ -4170,10 +4266,17 @@ class GameViewModel(
 
     fun boardVehicleById(vehicleId: Int) {
         val v = vehicles.firstOrNull { it.id == vehicleId } ?: return
-        if (v.kind == VehicleKind.FERRY) {
-            boardFerry(FerryRoute.KARAKOY)
-        } else {
-            boardCarOrTaxi(v)
+        when (v.kind) {
+            VehicleKind.FERRY -> boardFerry(FerryRoute.KARAKOY)
+            VehicleKind.EXPRESS_TRAIN -> {
+                val foreign = _dockedForeignRoute.value
+                if (foreign != null) {
+                    reboardTrainForReturn(foreign)
+                } else {
+                    _activePanel.value = ActivePanel.TRAIN_TICKET
+                }
+            }
+            else -> boardCarOrTaxi(v)
         }
     }
 
@@ -4242,12 +4345,19 @@ class GameViewModel(
 
     fun honkOrWhistle() {
         val session = _activeVehicleSession.value ?: return
-        if (session.kind == VehicleKind.FERRY) {
-            VehicleAudioPlayer.playFerryHorn()
-            showToast("Vapur düdüğü Marmara'da yankılandı!", "#2F6E7E")
-        } else {
-            VehicleAudioPlayer.playCarHorn()
-            showToast("Düt düt!", "#C99A4E")
+        when (session.kind) {
+            VehicleKind.FERRY -> {
+                VehicleAudioPlayer.playFerryHorn()
+                showToast("Vapur düdüğü Marmara'da yankılandı!", "#2F6E7E")
+            }
+            VehicleKind.EXPRESS_TRAIN -> {
+                VehicleAudioPlayer.playTrainWhistle()
+                showToast("Ekspres tren düdüğü raylarda çınladı!", "#C99A4E")
+            }
+            else -> {
+                VehicleAudioPlayer.playCarHorn()
+                showToast("Düt düt!", "#C99A4E")
+            }
         }
     }
 
@@ -4481,6 +4591,336 @@ class GameViewModel(
         }
     }
 
+    fun openTrainTicketOffice() {
+        _worldTapTarget.value = null
+        _activeDrawer.value = HudDrawerTab.NONE
+        _activePanel.value = ActivePanel.TRAIN_TICKET
+    }
+
+    fun boardExpressTrain(route: InternationalTrainRoute) {
+        val train = vehicles.firstOrNull { it.kind == VehicleKind.EXPRESS_TRAIN } ?: return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.reputation < route.minReputation) {
+            showToast("${route.cityTitle} seferi için en az ${route.minReputation} İtibar gerekli.", "#A84A35")
+            return
+        }
+        if (profile.money < route.fare) {
+            showToast("${route.cityTitle} tren bileti için ${route.fare} ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - route.fare)))
+        }
+        _worldTapTarget.value = null
+        _activeDrawer.value = HudDrawerTab.NONE
+        _activePanel.value = ActivePanel.NONE
+        _dockedForeignRoute.value = null
+        walkTarget = null
+        pendingSubWaypoint = null
+        pendingVenueInteract = null
+        _isSeated.value = true
+        _isSleeping.value = false
+        train.isPlayerControlled = true
+        train.x = 0f
+        train.z = -37.8f
+        train.headingRad = if (route == InternationalTrainRoute.TBILISI_BAKU) {
+            (kotlin.math.PI * 0.5).toFloat()
+        } else {
+            -(kotlin.math.PI * 0.5).toFloat()
+        }
+        train.currentSpeed = 0f
+        trainPhaseElapsed = 0f
+        updateTrainPlayerSeat(train, TrainCarArea.COMPARTMENT)
+        _cameraYaw.value = 0.48f
+        _activeVehicleSession.value = ActiveVehicleSession(
+            vehicleId = train.id,
+            kind = VehicleKind.EXPRESS_TRAIN,
+            speedDisplay = 0,
+            trainPhase = TrainPhase.AT_TERMINAL,
+            trainRoute = route,
+            trainProgress = 0f,
+            trainCarArea = TrainCarArea.COMPARTMENT,
+            diningCarEnjoyed = false,
+            borderStamped = false,
+            statusText = "${route.departureTerminal} · Peron 1 binişe hazır"
+        )
+        _activeActionLabel.value = "${route.cityTitle} Ekspresi"
+        VehicleAudioPlayer.playTrainWhistle()
+        showToast("${route.cityTitle} Ekspresi'ne bindin! Bilet: ${route.fare} ₺", "#C99A4E")
+    }
+
+    private fun updateTrainPlayerSeat(v: VehicleState, area: TrainCarArea) {
+        val rad = v.headingRad
+        val fwdX = kotlin.math.sin(rad)
+        val fwdZ = kotlin.math.cos(rad)
+        val rightX = kotlin.math.cos(rad)
+        val rightZ = -kotlin.math.sin(rad)
+        val (localRight, localFwd, facingOffset) = when (area) {
+            TrainCarArea.COMPARTMENT -> Triple(0.68f, 1.55f, -(kotlin.math.PI.toFloat() * 0.5f))
+            TrainCarArea.DINING_CAR -> Triple(-0.62f, -1.45f, (kotlin.math.PI.toFloat() * 0.5f))
+            TrainCarArea.PANORAMA_LOUNGE -> Triple(0f, -4.45f, kotlin.math.PI.toFloat())
+        }
+        _playerX.value = v.x + fwdX * localFwd + rightX * localRight
+        _playerZ.value = v.z + fwdZ * localFwd + rightZ * localRight
+        _playerFacing.value = rad + facingOffset
+        _isSeated.value = true
+    }
+
+    fun selectTrainCarArea(area: TrainCarArea) {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.EXPRESS_TRAIN || session.trainCarArea == area) return
+        val train = vehicles.firstOrNull { it.id == session.vehicleId } ?: return
+        updateTrainPlayerSeat(train, area)
+        _activeVehicleSession.value = session.copy(trainCarArea = area)
+        showToast("${area.label} bölümüne geçtin.", "#2F6E7E")
+    }
+
+    fun startTrainVoyageNow() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.EXPRESS_TRAIN) return
+        val nextPhase = when (session.trainPhase) {
+            TrainPhase.AT_TERMINAL -> TrainPhase.DEPARTING_ISTANBUL
+            TrainPhase.DOCKED_FOREIGN -> TrainPhase.RETURNING_ISTANBUL
+            else -> return
+        }
+        trainPhaseElapsed = 0f
+        _dockedForeignRoute.value = null
+        _activeVehicleSession.value = session.copy(
+            trainPhase = nextPhase,
+            statusText = if (nextPhase == TrainPhase.RETURNING_ISTANBUL) "İstanbul'a dönüş seferi başladı" else "Gar kemerlerinden ayrılıyor..."
+        )
+        VehicleAudioPlayer.playTrainWhistle()
+    }
+
+    fun enjoyTrainDiningCar() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.EXPRESS_TRAIN || session.diningCarEnjoyed) return
+        val route = session.trainRoute ?: InternationalTrainRoute.SOFIA_BUCHAREST
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cost = if (profile.money >= 65L) 65L else 0L
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - cost),
+                    "hunger" to (profile.hunger + 34).coerceAtMost(100),
+                    "inspiration" to (profile.inspiration + 26).coerceAtMost(100),
+                    "energy" to (profile.energy + 18).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 20).coerceAtMost(100)
+                )
+            )
+        }
+        _activeVehicleSession.value = session.copy(diningCarEnjoyed = true)
+        VehicleAudioPlayer.playBoardChime()
+        showToast("${route.cityTitle} Restoran Vagonu ikramı! +34 Açlık, +26 İlham", "#C99A4E")
+    }
+
+    fun writeOnExpressTrain() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.EXPRESS_TRAIN) return
+        val route = session.trainRoute ?: InternationalTrainRoute.SOFIA_BUCHAREST
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val ms = manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
+        val inspBonus = when (route) {
+            InternationalTrainRoute.PARIS_MILAN -> 34
+            InternationalTrainRoute.VIENNA_BUDAPEST -> 28
+            InternationalTrainRoute.TBILISI_BAKU -> 24
+            InternationalTrainRoute.SOFIA_BUCHAREST -> 22
+        }
+        if (ms != null) {
+            val nextProgress = (ms.stageProgress + 22).coerceAtMost(100)
+            val nextQuality = (ms.quality + 6).coerceAtMost(100)
+            viewModelScope.launch {
+                repository.updateManuscript(ms.id, mapOf("stageProgress" to nextProgress, "quality" to nextQuality))
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf(
+                        "inspiration" to (profile.inspiration + inspBonus).coerceAtMost(100),
+                        "energy" to (profile.energy - 6).coerceAtLeast(10),
+                        "funNeed" to (profile.funNeed + 14).coerceAtMost(100)
+                    )
+                )
+            }
+            showToast("Ekspres kompartımanında yazdın! “${ms.title}” +%22 ilerleme, +6 Kalite", "#C99A4E")
+        } else {
+            viewModelScope.launch {
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf(
+                        "inspiration" to (profile.inspiration + inspBonus).coerceAtMost(100),
+                        "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
+                    )
+                )
+            }
+            showToast("${route.cityTitle} manzarasında seyahat defterine notlar aldın! +$inspBonus İlham", "#C99A4E")
+        }
+    }
+
+    fun disembarkOntoForeignPlatform() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.EXPRESS_TRAIN) return
+        val route = session.trainRoute ?: InternationalTrainRoute.SOFIA_BUCHAREST
+        val train = vehicles.firstOrNull { it.id == session.vehicleId }
+        if (train != null) {
+            train.x = 0f
+            train.z = -66.2f
+            train.headingRad = (kotlin.math.PI * 0.5).toFloat()
+            train.currentSpeed = 0f
+            train.isPlayerControlled = false
+        }
+        _dockedForeignRoute.value = route
+        _activeVehicleSession.value = null
+        _isSeated.value = false
+        _playerX.value = 0f
+        _playerZ.value = -69.5f
+        _playerFacing.value = kotlin.math.PI.toFloat()
+        _cameraYaw.value = 0.25f
+        _activeActionLabel.value = "${route.cityTitle} Keşfi"
+        VehicleAudioPlayer.playBoardChime()
+        showToast("${route.destinationStation} peronuna indin! Meydanı gezebilir, yayınevine girebilirsin.", "#2F6E7E")
+    }
+
+    fun reboardTrainForReturn(route: InternationalTrainRoute) {
+        val train = vehicles.firstOrNull { it.kind == VehicleKind.EXPRESS_TRAIN } ?: return
+        _worldTapTarget.value = null
+        _activePanel.value = ActivePanel.NONE
+        _dockedForeignRoute.value = null
+        walkTarget = null
+        train.isPlayerControlled = true
+        train.x = 0f
+        train.z = -66.2f
+        train.headingRad = (kotlin.math.PI * 0.5).toFloat()
+        train.currentSpeed = 0f
+        trainPhaseElapsed = 0f
+        updateTrainPlayerSeat(train, TrainCarArea.COMPARTMENT)
+        _activeVehicleSession.value = ActiveVehicleSession(
+            vehicleId = train.id,
+            kind = VehicleKind.EXPRESS_TRAIN,
+            speedDisplay = 0,
+            trainPhase = TrainPhase.DOCKED_FOREIGN,
+            trainRoute = route,
+            trainProgress = 1f,
+            trainCarArea = TrainCarArea.COMPARTMENT,
+            diningCarEnjoyed = true,
+            borderStamped = true,
+            statusText = "${route.destinationStation} · Dönüşe hazır"
+        )
+        _activeActionLabel.value = "${route.cityTitle} Ekspresi"
+        VehicleAudioPlayer.playTrainWhistle()
+    }
+
+    fun exploreForeignCityLandmark(routeOverride: InternationalTrainRoute? = null) {
+        val route = routeOverride ?: _activeVehicleSession.value?.trainRoute ?: _dockedForeignRoute.value ?: return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val currentCountries = profile.visitedCountryList().toMutableSet()
+        val firstVisit = currentCountries.add(route.name)
+        val extraInsp = if (firstVisit) 35 else 24
+        val extraRep = if (firstVisit) 22 else 10
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "visitedCountries" to currentCountries.joinToString(","),
+                    "inspiration" to (profile.inspiration + extraInsp).coerceAtMost(100),
+                    "reputation" to (profile.reputation + extraRep),
+                    "funNeed" to (profile.funNeed + 24).coerceAtMost(100)
+                )
+            )
+        }
+        VehicleAudioPlayer.playPassportStamp()
+        showToast(
+            "${route.landmarkName} keşfedildi! +$extraInsp İlham, +$extraRep İtibar${if (firstVisit) " (Yeni Pasaport Damgası!)" else ""}",
+            "#C99A4E"
+        )
+    }
+
+    fun writeAtForeignCityCafe(routeOverride: InternationalTrainRoute? = null) {
+        val route = routeOverride ?: _activeVehicleSession.value?.trainRoute ?: _dockedForeignRoute.value ?: return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val ms = manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
+        if (ms != null) {
+            val nextProgress = (ms.stageProgress + 24).coerceAtMost(100)
+            val nextQuality = (ms.quality + 6).coerceAtMost(100)
+            viewModelScope.launch {
+                repository.updateManuscript(ms.id, mapOf("stageProgress" to nextProgress, "quality" to nextQuality))
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf(
+                        "inspiration" to (profile.inspiration + 28).coerceAtMost(100),
+                        "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
+                    )
+                )
+            }
+            showToast("${route.cityTitle} Yazarlar Kafesi'nde yazdın! “${ms.title}” +%24 ilerleme", "#C99A4E")
+        } else {
+            viewModelScope.launch {
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf("inspiration" to (profile.inspiration + 32).coerceAtMost(100))
+                )
+            }
+            showToast("${route.cityTitle} sokaklarında yeni notlar aldın! +32 İlham", "#C99A4E")
+        }
+    }
+
+    fun openForeignPublisherPanel() {
+        _activePanel.value = ActivePanel.FOREIGN_PUBLISHER
+    }
+
+    fun openForeignPublisherMeeting(route: InternationalTrainRoute) {
+        val house = TURKISH_PUBLISHERS.firstOrNull {
+            it.name.equals(route.publisherHouseName, ignoreCase = true)
+        } ?: TURKISH_PUBLISHERS.first()
+        openPublisherMeeting(DistrictVenue.HAYDARPASA_STATION, houseOverride = house)
+    }
+
+    fun signForeignTranslationContract(manuscript: Manuscript, route: InternationalTrainRoute) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val existingLangs = manuscript.translatedLanguageList().toMutableList()
+        if (existingLangs.any { it.equals(route.languageName, ignoreCase = true) }) {
+            showToast("“${manuscript.title}” zaten ${route.languageName} diline çevrildi.", "#A84A35")
+            return
+        }
+        val house = TURKISH_PUBLISHERS.firstOrNull { it.name.equals(route.publisherHouseName, ignoreCase = true) }
+            ?: TURKISH_PUBLISHERS.first()
+        if (manuscript.quality < house.minQuality) {
+            showToast("${house.name} çeviri için en az ${house.minQuality} kalite istiyor.", "#A84A35")
+            return
+        }
+        val advance = ((house.advanceBase * (manuscript.quality / 70f)) + profile.reputation * 60L).toLong().coerceAtLeast(18_000L)
+        val repBoost = 24
+        val readerBoost = (320 + manuscript.quality * 6)
+        existingLangs.add(route.languageName)
+        val updatedLangs = existingLangs.joinToString(",")
+        val visited = profile.visitedCountryList().toMutableSet().apply { add(route.name) }.joinToString(",")
+
+        viewModelScope.launch {
+            repository.updateManuscript(
+                manuscript.id,
+                mapOf(
+                    "translatedLanguages" to updatedLangs,
+                    "edition" to (manuscript.edition + 1),
+                    "totalRevenue" to (manuscript.totalRevenue + advance.toInt()),
+                    "royaltyRate" to (manuscript.royaltyRate.coerceAtLeast(house.royaltyRate))
+                )
+            )
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money + advance),
+                    "reputation" to (profile.reputation + repBoost),
+                    "readers" to (profile.readers + readerBoost),
+                    "visitedCountries" to visited
+                )
+            )
+        }
+        VehicleAudioPlayer.playPassportStamp()
+        showToast(
+            "${house.name} ile ${route.languageName} çeviri imzalandı! +$advance ₺ avans, +$readerBoost okur",
+            "#4F6F61"
+        )
+    }
+
     fun exitVehicle() {
         val session = _activeVehicleSession.value ?: return
         val v = vehicles.firstOrNull { it.id == session.vehicleId }
@@ -4501,6 +4941,20 @@ class GameViewModel(
                 _playerZ.value = 24.4f
                 _playerFacing.value = kotlin.math.PI.toFloat()
                 showToast("Marmara İskelesi'nde indin. Keyifli yolculuktu!", "#2F6E7E")
+            } else if (v.kind == VehicleKind.EXPRESS_TRAIN) {
+                if (session.trainPhase == TrainPhase.DOCKED_FOREIGN) {
+                    disembarkOntoForeignPlatform()
+                    return
+                }
+                v.x = 0.0f
+                v.z = -37.8f
+                v.headingRad = (kotlin.math.PI * 0.5).toFloat()
+                v.currentSpeed = 0f
+                _dockedForeignRoute.value = null
+                _playerX.value = 0.0f
+                _playerZ.value = -34.2f
+                _playerFacing.value = 0f
+                showToast("Haydarpaşa & Sirkeci Garı peronuna indin.", "#C99A4E")
             } else {
                 v.currentSpeed = 0f
                 // Charge modest taxi fare if player rode a taxi
@@ -4531,6 +4985,21 @@ class GameViewModel(
     private fun updateVehicleProximityPrompt() {
         val px = _playerX.value
         val pz = _playerZ.value
+        val dockedForeign = _dockedForeignRoute.value
+        if (dockedForeign != null) {
+            val train = vehicles.firstOrNull { it.kind == VehicleKind.EXPRESS_TRAIN }
+            if (train != null && hypot(train.x - px, train.z - pz) <= 6.2f) {
+                _vehiclePrompt.value = VehiclePrompt(
+                    vehicleId = train.id,
+                    kind = VehicleKind.EXPRESS_TRAIN,
+                    label = "Trene Bin (${dockedForeign.cityTitle})",
+                    subLabel = "İstanbul'a dönüş seferi için"
+                )
+                return
+            }
+            _vehiclePrompt.value = null
+            return
+        }
         // Check Pier for ferry boarding first
         val pierDist = hypot(DistrictVenue.PIER.x - px, (DistrictVenue.PIER.z - 0.5f) - pz)
         if (pierDist <= 5.2f) {
@@ -4540,7 +5009,21 @@ class GameViewModel(
                     vehicleId = ferry.id,
                     kind = VehicleKind.FERRY,
                     label = "Vapura Bin",
-                    subLabel = "Karaköy / Beşiktaş · 35 ₺"
+                    subLabel = "Karaköy / Üsküdar / Adalar"
+                )
+                return
+            }
+        }
+        // Check Haydarpaşa & Sirkeci Garı platform for Express Train
+        val stationDist = hypot(DistrictVenue.HAYDARPASA_STATION.x - px, -35.0f - pz)
+        if (stationDist <= 6.8f) {
+            val train = vehicles.firstOrNull { it.kind == VehicleKind.EXPRESS_TRAIN }
+            if (train != null) {
+                _vehiclePrompt.value = VehiclePrompt(
+                    vehicleId = train.id,
+                    kind = VehicleKind.EXPRESS_TRAIN,
+                    label = "Ekspres Tren Gişesi",
+                    subLabel = "Sofya · Viyana · Paris · Tiflis"
                 )
                 return
             }
@@ -4566,10 +5049,10 @@ class GameViewModel(
             _activeVehicleSession.value = null
             return
         }
-        if (v.kind == VehicleKind.FERRY) {
-            stepFerrySession(v, session, rawDt)
-        } else {
-            stepCarDrivingSession(v, session, rawDt, nowMs)
+        when (v.kind) {
+            VehicleKind.FERRY -> stepFerrySession(v, session, rawDt)
+            VehicleKind.EXPRESS_TRAIN -> stepTrainSession(v, session, rawDt)
+            else -> stepCarDrivingSession(v, session, rawDt, nowMs)
         }
     }
 
@@ -4916,6 +5399,149 @@ class GameViewModel(
             speedDisplay = knots,
             ferryPhase = nextPhase,
             ferryProgress = progress,
+            statusText = status
+        )
+    }
+
+    private fun stepTrainSession(v: VehicleState, session: ActiveVehicleSession, rawDt: Float) {
+        val route = session.trainRoute ?: InternationalTrainRoute.SOFIA_BUCHAREST
+        val phase = session.trainPhase ?: TrainPhase.AT_TERMINAL
+        trainPhaseElapsed += rawDt
+
+        val eastBound = route == InternationalTrainRoute.TBILISI_BAKU
+        val dirSign = if (eastBound) 1f else -1f
+        val istTrackZ = -37.8f
+        val foreignTrackZ = -66.2f
+
+        var nextPhase = phase
+        var progress = session.trainProgress
+        var status = session.statusText
+        var stamped = session.borderStamped
+
+        when (phase) {
+            TrainPhase.AT_TERMINAL -> {
+                v.x = 0f
+                v.z = istTrackZ
+                v.headingRad = if (eastBound) (kotlin.math.PI * 0.5).toFloat() else -(kotlin.math.PI * 0.5).toFloat()
+                v.currentSpeed = 0f
+                v.bobOffset = 0f
+                progress = 0f
+                status = "${route.departureTerminal} · Hareket bekleniyor"
+                if (trainPhaseElapsed >= 4.0f) {
+                    nextPhase = TrainPhase.DEPARTING_ISTANBUL
+                    trainPhaseElapsed = 0f
+                    VehicleAudioPlayer.playTrainWhistle()
+                }
+            }
+            TrainPhase.DEPARTING_ISTANBUL -> {
+                val t = (trainPhaseElapsed / 3.0f).coerceIn(0f, 1f)
+                v.x = dirSign * (t * 28f)
+                v.z = istTrackZ
+                v.headingRad = if (eastBound) (kotlin.math.PI * 0.5).toFloat() else -(kotlin.math.PI * 0.5).toFloat()
+                v.currentSpeed = 6.5f + t * 5.0f
+                v.bobOffset = kotlin.math.sin(trainPhaseElapsed * 16f) * 0.015f
+                progress = t * 0.16f
+                status = "${route.departureTerminal}'ndan yola çıkıldı"
+                if (t >= 1f) {
+                    nextPhase = TrainPhase.CROSSING_BORDERS
+                    trainPhaseElapsed = 0f
+                }
+            }
+            TrainPhase.CROSSING_BORDERS -> {
+                val dur = (route.voyageDurationSec * 0.55f).coerceAtLeast(8.5f)
+                val t = (trainPhaseElapsed / dur).coerceIn(0f, 1f)
+                v.x = dirSign * (28f + t * 34f)
+                v.z = istTrackZ + t * (foreignTrackZ - istTrackZ)
+                v.headingRad = if (eastBound) (kotlin.math.PI * 0.5).toFloat() else -(kotlin.math.PI * 0.5).toFloat()
+                v.currentSpeed = 14.0f
+                v.bobOffset = kotlin.math.sin(trainPhaseElapsed * 20f) * 0.02f
+                progress = 0.16f + t * 0.68f
+                if (!stamped && t >= 0.5f) {
+                    stamped = true
+                    VehicleAudioPlayer.playPassportStamp()
+                    showToast("${route.countryCodes} sınır kapısı geçildi! Pasaport damgalandı.", "#C99A4E")
+                }
+                status = if (!stamped) "Sınır hattında ilerliyor · ${route.cityTitle}" else "${route.countryLabel} topraklarında · ${route.writingMultiplierLabel}"
+                if (t >= 1f) {
+                    nextPhase = TrainPhase.ARRIVING_FOREIGN
+                    trainPhaseElapsed = 0f
+                    v.x = -dirSign * 26f
+                    v.z = foreignTrackZ
+                    VehicleAudioPlayer.playTrainWhistle()
+                }
+            }
+            TrainPhase.ARRIVING_FOREIGN -> {
+                val t = (trainPhaseElapsed / 3.0f).coerceIn(0f, 1f)
+                val ease = 1f - (1f - t) * (1f - t)
+                v.x = -dirSign * 26f * (1f - ease)
+                v.z = foreignTrackZ
+                v.headingRad = if (eastBound) (kotlin.math.PI * 0.5).toFloat() else -(kotlin.math.PI * 0.5).toFloat()
+                v.currentSpeed = (1f - t) * 11.0f
+                v.bobOffset = 0f
+                progress = 0.84f + t * 0.16f
+                status = "${route.destinationStation} peronuna yanaşıyor..."
+                if (t >= 1f) {
+                    nextPhase = TrainPhase.DOCKED_FOREIGN
+                    trainPhaseElapsed = 0f
+                    val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+                    if (profile != null) {
+                        val visited = profile.visitedCountryList().toMutableSet()
+                        val isNew = visited.add(route.name)
+                        viewModelScope.launch {
+                            repository.updateProfileFields(
+                                currentUserId,
+                                mapOf(
+                                    "visitedCountries" to visited.joinToString(","),
+                                    "inspiration" to (profile.inspiration + if (isNew) 28 else 18).coerceAtMost(100),
+                                    "reputation" to (profile.reputation + if (isNew) 14 else 6)
+                                )
+                            )
+                        }
+                    }
+                    showToast("${route.destinationStation} garına varıldı! Perona inebilir veya şehir aktivitelerine katılabilirsin.", "#2F6E7E")
+                }
+            }
+            TrainPhase.DOCKED_FOREIGN -> {
+                v.x = 0f
+                v.z = foreignTrackZ
+                v.headingRad = (kotlin.math.PI * 0.5).toFloat()
+                v.currentSpeed = 0f
+                v.bobOffset = 0f
+                progress = 1f
+                status = "${route.destinationStation} · Keşfe veya dönüşe hazır"
+            }
+            TrainPhase.RETURNING_ISTANBUL -> {
+                val dur = (route.voyageDurationSec * 0.45f).coerceAtLeast(7f)
+                val t = (trainPhaseElapsed / dur).coerceIn(0f, 1f)
+                v.x = -dirSign * (t * 28f)
+                v.z = foreignTrackZ + t * (istTrackZ - foreignTrackZ)
+                v.headingRad = if (eastBound) -(kotlin.math.PI * 0.5).toFloat() else (kotlin.math.PI * 0.5).toFloat()
+                v.currentSpeed = 13.5f
+                v.bobOffset = kotlin.math.sin(trainPhaseElapsed * 18f) * 0.018f
+                progress = 1f - t
+                status = "İstanbul · Haydarpaşa & Sirkeci Garı'na dönülüyor"
+                if (t >= 1f) {
+                    nextPhase = TrainPhase.AT_TERMINAL
+                    trainPhaseElapsed = 0f
+                    v.x = 0f
+                    v.z = istTrackZ
+                    v.headingRad = (kotlin.math.PI * 0.5).toFloat()
+                    v.currentSpeed = 0f
+                    v.bobOffset = 0f
+                    VehicleAudioPlayer.playTrainWhistle()
+                    showToast("İstanbul Garı'na hoş geldin!", "#2F6E7E")
+                }
+            }
+        }
+
+        updateTrainPlayerSeat(v, session.trainCarArea)
+
+        val kmh = (v.currentSpeed * 8.5f).toInt()
+        _activeVehicleSession.value = session.copy(
+            speedDisplay = kmh,
+            trainPhase = nextPhase,
+            trainProgress = progress,
+            borderStamped = stamped,
             statusText = status
         )
     }

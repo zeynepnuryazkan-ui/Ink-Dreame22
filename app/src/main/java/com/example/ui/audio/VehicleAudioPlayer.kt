@@ -92,6 +92,40 @@ object VehicleAudioPlayer {
         }
     }
 
+    fun playTrainWhistle() {
+        playAsync {
+            val durSec = 1.35f
+            val n = (SAMPLE_RATE * durSec).toInt()
+            val pcm = ShortArray(n)
+            for (i in 0 until n) {
+                val t = i.toFloat() / SAMPLE_RATE
+                val burst1 = if (t < 0.45f) sin(PI * (t / 0.45f)) else 0.0
+                val burst2 = if (t >= 0.58f) sin(PI * ((t - 0.58f) / 0.77f)).coerceAtLeast(0.0) else 0.0
+                val env = (burst1 + burst2).toFloat().coerceIn(0f, 1f)
+                val chord = sin(2.0 * PI * 277.18 * t) * 0.42 +
+                    sin(2.0 * PI * 349.23 * t) * 0.35 +
+                    sin(2.0 * PI * 440.0 * t) * 0.23
+                pcm[i] = (chord * env * 11000.0).toInt().coerceIn(-32767, 32767).toShort()
+            }
+            pcm
+        }
+    }
+
+    fun playPassportStamp() {
+        playAsync {
+            val durSec = 0.28f
+            val n = (SAMPLE_RATE * durSec).toInt()
+            val pcm = ShortArray(n)
+            for (i in 0 until n) {
+                val t = i.toFloat() / SAMPLE_RATE
+                val decay = kotlin.math.exp(-t * 24.0).toFloat()
+                val tone = sin(2.0 * PI * 220.0 * t) * 0.5 + sin(2.0 * PI * 587.33 * t) * 0.35
+                pcm[i] = (tone * decay * 10500.0).toInt().coerceIn(-32767, 32767).toShort()
+            }
+            pcm
+        }
+    }
+
     fun playGavelStrike() {
         playAsync {
             val durSec = 0.42f

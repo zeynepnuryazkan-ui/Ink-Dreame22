@@ -14,6 +14,7 @@ import com.example.data.model.HOME_TILE_SIZE
 import com.example.data.model.HomeFloorStyle
 import com.example.data.model.HomeWallSegment
 import com.example.data.model.HomeWallStyle
+import com.example.data.model.InternationalTrainRoute
 import com.example.data.model.POOL_CENTER_X
 import com.example.data.model.POOL_CENTER_Z
 import com.example.data.model.POOL_HALF_D
@@ -21,6 +22,7 @@ import com.example.data.model.POOL_HALF_W
 import com.example.data.model.PlacedFurniture
 import com.example.data.model.SpecialDayTheme
 import com.example.data.model.StreetCatState
+import com.example.data.model.TrainCarArea
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehicleState
 import com.example.data.model.WallKind
@@ -63,7 +65,11 @@ class FurnitureAndCity3DRenderer(
         timeSec: Float,
         specialDay: SpecialDayTheme = SpecialDayTheme.NONE,
         activeFerrySeatArea: FerrySeatArea = FerrySeatArea.OPEN_DECK,
-        ferryTeaSimitServed: Boolean = false
+        ferryTeaSimitServed: Boolean = false,
+        activeTrainCarArea: TrainCarArea = TrainCarArea.COMPARTMENT,
+        trainDiningServed: Boolean = false,
+        activeForeignRoute: InternationalTrainRoute? = null,
+        showForeignPlaza: Boolean = false
     ) {
         // Expansive Istanbul peninsula ground terrain (ends cleanly at beach shoreline z = 21.5)
         shader.drawMesh(
@@ -158,12 +164,41 @@ class FurnitureAndCity3DRenderer(
             )
         }
 
-        // Iconic Galata Tower landmark in the Beyoğlu / Karaköy skyline
-        drawGalataTower(vpMatrix, -1.5f, -34.0f, timeSec)
+        // International Express Railway tracks & timber sleepers along z = -37.8 (Haydarpaşa / Sirkeci Corridor)
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(0f, -0.02f, -37.8f, sx = 148f, sy = 0.08f, sz = 3.2f),
+            floatArrayOf(0.32f, 0.29f, 0.26f, 1f), specular = 0.06f
+        )
+        for (rx in -66..66 step 2) {
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(rx.toFloat(), 0.025f, -37.8f, sx = 0.32f, sy = 0.05f, sz = 2.0f),
+                woodDark, specular = 0.08f
+            )
+        }
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(0f, 0.06f, -37.15f, sx = 148f, sy = 0.06f, sz = 0.12f),
+            metalCol, specular = 0.72f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(0f, 0.06f, -38.45f, sx = 148f, sy = 0.06f, sz = 0.12f),
+            metalCol, specular = 0.72f
+        )
 
-        // District 3D Buildings, Tea Garden, Bookstore & 5 Publishing Houses
+        // Iconic Galata Tower landmark in the Beyoğlu / Karaköy skyline
+        drawGalataTower(vpMatrix, -12.5f, -34.0f, timeSec)
+
+        // District 3D Buildings, Tea Garden, Bookstore, Publishing Houses & Haydarpaşa Terminal
         for (venue in DistrictVenue.entries) {
             drawVenueBuilding(vpMatrix, venue, timeSec)
+        }
+
+        // Foreign Arrival Station Plaza & International Skyline (Sofia/Bucharest, Vienna/Budapest, Paris/Milan, Tbilisi/Baku)
+        if (showForeignPlaza && activeForeignRoute != null) {
+            drawForeignArrivalZone(vpMatrix, activeForeignRoute, timeSec)
         }
 
         // Neighborhood Palm, Plane & Park Trees across Istanbul (kept clear of roads & buildings)
@@ -178,12 +213,12 @@ class FurnitureAndCity3DRenderer(
             drawTree(vpMatrix, pos.first, pos.second, isPalm = idx % 3 == 0, sway = sin(timeSec * 1.3f + idx) * 2.2f)
         }
 
-        // Opposite shore piers & coastal skyline (Karaköy & Beşiktaş) across Marmara Sea
+        // Opposite shore piers & coastal skyline (Karaköy, Beşiktaş, Üsküdar, Eminönü, Adalar) across Marmara Sea
         drawOppositeShore(vpMatrix, timeSec)
 
-        // Animated 3D Cars, Taxis, Historic Tram & Bosphorus Ferries
+        // Animated 3D Cars, Taxis, Historic Tram, Bosphorus Ferries & International Express Train
         for (v in vehicles) {
-            drawVehicle3D(vpMatrix, v, timeSec, activeFerrySeatArea, ferryTeaSimitServed)
+            drawVehicle3D(vpMatrix, v, timeSec, activeFerrySeatArea, ferryTeaSimitServed, activeTrainCarArea, trainDiningServed)
         }
 
         // Circling Marmara seagulls around the pier & ferries
@@ -725,6 +760,61 @@ class FurnitureAndCity3DRenderer(
             return
         }
 
+        if (venue == DistrictVenue.HAYDARPASA_STATION) {
+            val limestone = floatArrayOf(0.92f, 0.87f, 0.77f, 1f)
+            val copperRoof = floatArrayOf(0.24f, 0.45f, 0.42f, 1f)
+            val stationClock = floatArrayOf(1.0f, 0.94f, 0.76f, 1f)
+            // Stone passenger platform bordering z = -37.8 railway
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(venue.x, 0.22f, -34.8f, sx = 18.0f, sy = 0.44f, sz = 3.2f),
+                sidewalkCol, specular = 0.1f
+            )
+            // Main Neo-Renaissance terminal facade
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(venue.x, 3.2f, venue.z, sx = venue.width, sy = 6.4f, sz = venue.depth),
+                limestone, specular = 0.18f
+            )
+            // Central arched glass entrance portico & slate pediment
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(venue.x, 2.7f, venue.z + venue.depth * 0.46f, sx = 4.2f, sy = 4.6f, sz = 0.4f),
+                floatArrayOf(0.76f, 0.88f, 0.95f, 1f), specular = 0.75f, emission = 0.22f
+            )
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(venue.x, 6.75f, venue.z, sx = venue.width + 0.6f, sy = 0.8f, sz = venue.depth + 0.5f),
+                copperRoof, specular = 0.3f
+            )
+            // Twin corner clock towers with conical spires & illuminated clocks
+            for (side in floatArrayOf(-1f, 1f)) {
+                val tx = venue.x + side * (venue.width * 0.44f)
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(tx, 4.9f, venue.z, sx = 2.1f, sy = 9.8f, sz = 2.1f),
+                    limestone, specular = 0.2f
+                )
+                shader.drawMesh(
+                    meshes.cone, vpMatrix,
+                    shader.buildModelMatrix(tx, 10.9f, venue.z, sx = 2.4f, sy = 2.4f, sz = 2.4f),
+                    copperRoof, specular = 0.35f
+                )
+                shader.drawMesh(
+                    meshes.sphere, vpMatrix,
+                    shader.buildModelMatrix(tx, 7.6f, venue.z + 1.05f, sx = 0.9f, sy = 0.9f, sz = 0.2f),
+                    stationClock, specular = 0.6f, emission = 0.48f
+                )
+            }
+            // Brass terminal header beam
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(venue.x, 5.5f, venue.z + venue.depth * 0.51f, sx = 6.8f, sy = 0.55f, sz = 0.22f),
+                goldMat, specular = 0.8f, emission = 0.22f
+            )
+            return
+        }
+
         // Main commercial / publishing house building volume
         shader.drawMesh(
             meshes.cube, vpMatrix,
@@ -852,7 +942,9 @@ class FurnitureAndCity3DRenderer(
         v: VehicleState,
         timeSec: Float,
         activeFerrySeatArea: FerrySeatArea = FerrySeatArea.OPEN_DECK,
-        ferryTeaSimitServed: Boolean = false
+        ferryTeaSimitServed: Boolean = false,
+        activeTrainCarArea: TrainCarArea = TrainCarArea.COMPARTMENT,
+        trainDiningServed: Boolean = false
     ) {
         val body = GlMath.parseHexToRgba(v.bodyHex)
         val rotY = (v.headingRad * 180f / PI.toFloat())
@@ -863,15 +955,25 @@ class FurnitureAndCity3DRenderer(
         val rightZ = -sin(rad)
 
         val isFerry = v.kind == VehicleKind.FERRY
+        val isTrain = v.kind == VehicleKind.EXPRESS_TRAIN
         val isTram = v.kind == VehicleKind.TRAM
         val isTaxi = v.kind == VehicleKind.TAXI
         val length = when {
             isFerry -> 9.4f
+            isTrain -> 11.4f
             isTram -> 5.2f
             else -> 2.85f
         }
-        val width = if (isFerry) 3.2f else 1.48f
-        val yBase = if (isFerry) 0.38f + v.bobOffset else 0.48f
+        val width = when {
+            isFerry -> 3.2f
+            isTrain -> 2.4f
+            else -> 1.48f
+        }
+        val yBase = when {
+            isFerry -> 0.38f + v.bobOffset
+            isTrain -> 0.42f + v.bobOffset
+            else -> 0.48f
+        }
 
         if (isFerry) {
             drawFerry3D(
@@ -890,6 +992,25 @@ class FurnitureAndCity3DRenderer(
                 cutawayRoof = v.isPlayerControlled && activeFerrySeatArea == FerrySeatArea.SALOON,
                 activeSeatArea = activeFerrySeatArea,
                 teaSimitServed = v.isPlayerControlled && ferryTeaSimitServed
+            )
+            return
+        }
+
+        if (isTrain) {
+            drawExpressTrain3D(
+                vpMatrix = vpMatrix,
+                v = v,
+                rotY = rotY,
+                fwdX = fwdX,
+                fwdZ = fwdZ,
+                rightX = rightX,
+                rightZ = rightZ,
+                width = width,
+                yBase = yBase,
+                timeSec = timeSec,
+                cutawayRoof = v.isPlayerControlled,
+                activeCarArea = activeTrainCarArea,
+                diningServed = v.isPlayerControlled && trainDiningServed
             )
             return
         }
@@ -1191,6 +1312,267 @@ class FurnitureAndCity3DRenderer(
                 shader.buildModelMatrix(v.x, yBase + 0.14f, v.z - 2.6f - rampLen * 0.5f, sx = 1.32f, sy = 0.12f, sz = rampLen),
                 woodLight, specular = 0.15f
             )
+        }
+    }
+
+    private fun drawExpressTrain3D(
+        vpMatrix: FloatArray,
+        v: VehicleState,
+        rotY: Float,
+        fwdX: Float,
+        fwdZ: Float,
+        rightX: Float,
+        rightZ: Float,
+        width: Float,
+        yBase: Float,
+        timeSec: Float,
+        cutawayRoof: Boolean,
+        activeCarArea: TrainCarArea,
+        diningServed: Boolean
+    ) {
+        val orientNavy = floatArrayOf(0.08f, 0.16f, 0.28f, 1f)
+        val mahogany = floatArrayOf(0.42f, 0.20f, 0.14f, 1f)
+        val creamBand = floatArrayOf(0.95f, 0.91f, 0.80f, 1f)
+        val velvetRed = floatArrayOf(0.68f, 0.16f, 0.20f, 1f)
+        val warmLamp = floatArrayOf(1.0f, 0.88f, 0.58f, 1f)
+        val crimsonWheel = floatArrayOf(0.76f, 0.16f, 0.15f, 1f)
+
+        fun tBox(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: FloatArray, spec: Float = 0.3f, emit: Float = 0f) {
+            val wx = v.x + fwdX * lz + rightX * lx
+            val wz = v.z + fwdZ * lz + rightZ * lx
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(wx, yBase + ly, wz, rotYDeg = rotY, sx = sx, sy = sy, sz = sz),
+                col, specular = spec, emission = emit
+            )
+        }
+
+        fun tCyl(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, col: FloatArray, rotX: Float = 0f, rotZ: Float = 0f, spec: Float = 0.35f, emit: Float = 0f) {
+            val wx = v.x + fwdX * lz + rightX * lx
+            val wz = v.z + fwdZ * lz + rightZ * lx
+            shader.drawMesh(
+                meshes.cylinder, vpMatrix,
+                shader.buildModelMatrix(wx, yBase + ly, wz, rotYDeg = rotY, rotXDeg = rotX, rotZDeg = rotZ, sx = sx, sy = sy, sz = sz),
+                col, specular = spec, emission = emit
+            )
+        }
+
+        // 1. Heritage Express Locomotive ahead (lz = +3.3 .. +6.1)
+        tBox(0f, 0.08f, 4.7f, width * 0.96f, 0.32f, 3.0f, blackMat, spec = 0.4f)
+        tCyl(0f, 0.85f, 4.8f, 1.48f, 2.35f, 1.48f, orientNavy, rotX = 90f, spec = 0.55f)
+        // Brass boiler bands & locomotive cab
+        tCyl(0f, 0.85f, 5.45f, 1.54f, 0.14f, 1.54f, goldMat, rotX = 90f, spec = 0.8f)
+        tCyl(0f, 0.85f, 4.35f, 1.54f, 0.14f, 1.54f, goldMat, rotX = 90f, spec = 0.8f)
+        tBox(0f, 1.05f, 3.55f, width * 0.92f, 1.45f, 0.95f, orientNavy, spec = 0.45f)
+        tBox(0f, 1.82f, 3.55f, width * 0.98f, 0.14f, 1.05f, blackMat, spec = 0.35f)
+        // Smokestack funnel & glowing brass headlamp
+        tCyl(0f, 1.78f, 5.55f, 0.38f, 0.72f, 0.38f, blackMat, spec = 0.3f)
+        tCyl(0f, 2.12f, 5.55f, 0.44f, 0.12f, 0.44f, goldMat, spec = 0.8f)
+        tCyl(0f, 0.92f, 6.08f, 0.36f, 0.18f, 0.36f, warmLamp, rotX = 90f, spec = 0.9f, emit = 0.92f)
+        // Steam puffs when accelerating or cruising
+        if (v.currentSpeed > 0.2f || v.isPlayerControlled) {
+            for (s in 0..2) {
+                val p = (timeSec * 1.15f + s * 0.33f) % 1f
+                val puffDist = 5.55f - p * 2.2f
+                val sx = v.x + fwdX * puffDist
+                val sz = v.z + fwdZ * puffDist
+                val sy = yBase + 2.35f + p * 1.55f
+                val r = 0.22f + p * 0.46f
+                shader.drawMesh(
+                    meshes.sphere, vpMatrix,
+                    shader.buildModelMatrix(sx, sy, sz, sx = r, sy = r * 0.8f, sz = r),
+                    floatArrayOf(0.95f, 0.96f, 0.98f, 1f), specular = 0.04f, emission = 0.1f
+                )
+            }
+        }
+
+        // 2. Luxury Orient Express Passenger Coach (lz = -5.6 .. +2.8)
+        tBox(0f, 0.08f, -1.4f, width, 0.34f, 8.6f, blackMat, spec = 0.35f)
+        tBox(0f, 0.29f, -1.4f, width - 0.14f, 0.06f, 8.4f, woodDark, spec = 0.16f)
+        // Lower mahogany coach panels + gold waist stripe
+        for (side in floatArrayOf(-1f, 1f)) {
+            val wx = side * (width * 0.5f - 0.06f)
+            tBox(wx, 0.62f, -1.4f, 0.10f, 0.68f, 8.4f, orientNavy, spec = 0.38f)
+            tBox(wx, 0.98f, -1.4f, 0.12f, 0.06f, 8.44f, goldMat, spec = 0.78f)
+            // Upper cream window mullions
+            for (pz in floatArrayOf(-5.4f, -3.5f, -1.5f, 0.5f, 2.5f)) {
+                tBox(wx, 1.44f, pz, 0.11f, 0.94f, 0.14f, creamBand, spec = 0.3f)
+            }
+        }
+        // Front & rear coach bulkheads
+        tBox(0f, 1.12f, 2.75f, width - 0.12f, 1.56f, 0.12f, mahogany, spec = 0.28f)
+        tBox(0f, 1.12f, -5.55f, width - 0.12f, 1.56f, 0.12f, mahogany, spec = 0.28f)
+
+        // Subtle glass window panes along both sides
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        for (side in floatArrayOf(-1f, 1f)) {
+            tBox(side * (width * 0.5f - 0.05f), 1.44f, -1.4f, 0.04f, 0.84f, 8.1f, floatArrayOf(0.86f, 0.94f, 0.98f, 0.22f), spec = 0.85f, emit = 0.14f)
+        }
+        GLES20.glDisable(GLES20.GL_BLEND)
+
+        // 3. Coach Interior Zones:
+        //    (a) Sleeping & Writing Compartment (lz = +0.5..+2.3)
+        tBox(-0.68f, 0.70f, 1.55f, 0.62f, 0.16f, 1.40f, velvetRed, spec = 0.14f)
+        tBox(0.68f, 0.70f, 1.55f, 0.62f, 0.16f, 1.40f, velvetRed, spec = 0.14f)
+        tBox(0.68f, 0.72f, 0.68f, 0.52f, 0.06f, 0.44f, mahogany, spec = 0.28f)
+        tCyl(0.76f, 0.86f, 0.68f, 0.10f, 0.18f, 0.10f, warmLamp, spec = 0.4f, emit = 0.72f)
+
+        //    (b) Dining Car (lz = -2.6..-0.3)
+        for (side in floatArrayOf(-1f, 1f)) {
+            tBox(side * 0.66f, 0.68f, -1.45f, 0.58f, 0.14f, 1.65f, velvetRed, spec = 0.14f)
+        }
+        tBox(0.55f, 0.76f, -1.45f, 0.48f, 0.06f, 1.15f, creamBand, spec = 0.35f)
+        tCyl(0.55f, 0.88f, -1.20f, 0.09f, 0.16f, 0.09f, warmLamp, spec = 0.5f, emit = 0.7f)
+        if (diningServed) {
+            tCyl(0.52f, 0.81f, -1.62f, 0.22f, 0.03f, 0.22f, whiteMat, spec = 0.5f)
+            tCyl(0.52f, 0.88f, -1.42f, 0.07f, 0.12f, 0.07f, velvetRed, spec = 0.6f, emit = 0.15f)
+        }
+
+        //    (c) Panorama Observation Lounge (lz = -5.3..-3.2)
+        tBox(0f, 0.70f, -4.45f, 1.65f, 0.16f, 0.62f, velvetRed, spec = 0.14f)
+        tBox(-0.62f, 0.72f, -3.55f, 0.52f, 0.14f, 0.62f, velvetRed, spec = 0.14f)
+        tBox(0.62f, 0.72f, -3.55f, 0.52f, 0.14f, 0.62f, velvetRed, spec = 0.14f)
+
+        // Highlight active seat area gently with interior floor glow strip
+        val glowLz = when (activeCarArea) {
+            TrainCarArea.COMPARTMENT -> 1.45f
+            TrainCarArea.DINING_CAR -> -1.45f
+            TrainCarArea.PANORAMA_LOUNGE -> -4.25f
+        }
+        tBox(0f, 0.33f, glowLz, 0.72f, 0.02f, 1.45f, goldMat, spec = 0.5f, emit = 0.24f)
+
+        // 4. Cutaway roof (removed when player is inside so compartment/dining seating is crystal clear)
+        if (!cutawayRoof) {
+            tBox(0f, 1.94f, -1.4f, width + 0.08f, 0.18f, 8.6f, creamBand, spec = 0.32f)
+        } else {
+            tBox(0f, 1.94f, 2.55f, width + 0.06f, 0.12f, 0.65f, creamBand, spec = 0.32f)
+            tBox(0f, 1.94f, -5.35f, width + 0.06f, 0.12f, 0.65f, creamBand, spec = 0.32f)
+        }
+
+        // 5. Iron Railway Wheels along both sides
+        for (side in floatArrayOf(-1.14f, 1.14f)) {
+            for (az in floatArrayOf(-4.8f, -3.2f, -0.4f, 1.8f, 3.6f, 4.9f)) {
+                tCyl(side, -0.10f, az, 0.46f, 0.14f, 0.46f, crimsonWheel, rotZ = 90f, spec = 0.4f)
+            }
+        }
+    }
+
+    private fun drawForeignArrivalZone(
+        vpMatrix: FloatArray,
+        route: InternationalTrainRoute,
+        timeSec: Float
+    ) {
+        val cz = -72.0f
+        val accent = GlMath.parseHexToRgba(route.accentHex)
+        val cobblestone = floatArrayOf(0.70f, 0.68f, 0.64f, 1f)
+        val creamStone = floatArrayOf(0.93f, 0.90f, 0.83f, 1f)
+        val slateDark = floatArrayOf(0.24f, 0.27f, 0.33f, 1f)
+        val warmGlow = floatArrayOf(1.0f, 0.86f, 0.56f, 1f)
+
+        // European stone city ground & station plaza (-22..22, -88..-58)
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(0f, -0.22f, cz - 1f, sx = 48f, sy = 0.44f, sz = 32f),
+            cobblestone, specular = 0.08f
+        )
+        // Foreign railway track bed & station platform at z = -66.2
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(0f, -0.02f, -66.2f, sx = 54f, sy = 0.08f, sz = 3.0f),
+            floatArrayOf(0.32f, 0.29f, 0.26f, 1f), specular = 0.06f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(0f, 0.05f, -65.55f, sx = 54f, sy = 0.06f, sz = 0.12f),
+            metalCol, specular = 0.7f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(0f, 0.05f, -66.85f, sx = 54f, sy = 0.06f, sz = 0.12f),
+            metalCol, specular = 0.7f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(0f, 0.20f, -69.5f, sx = 24f, sy = 0.38f, sz = 3.6f),
+            sidewalkCol, specular = 0.1f
+        )
+
+        // Local Writers' Literary Café on the left (-9.5, -73.5)
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(-9.5f, 2.2f, -74.5f, sx = 6.2f, sy = 4.4f, sz = 4.8f),
+            creamStone, specular = 0.16f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(-9.5f, 4.65f, -74.5f, sx = 6.6f, sy = 0.6f, sz = 5.2f),
+            accent, specular = 0.28f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(-9.5f, 2.5f, -71.8f, sx = 5.2f, sy = 0.18f, sz = 1.6f),
+            accent, specular = 0.2f
+        )
+        for (cx in floatArrayOf(-11.0f, -8.0f)) {
+            shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(cx, 0.45f, -71.2f, sx = 0.8f, sy = 0.75f, sz = 0.8f), whiteMat)
+        }
+
+        // Foreign Publishing House Pavilion on the right (9.5, -74.5)
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(9.5f, 2.8f, -74.5f, sx = 6.8f, sy = 5.6f, sz = 5.2f),
+            creamStone, specular = 0.2f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(9.5f, 5.85f, -74.5f, sx = 7.2f, sy = 0.7f, sz = 5.6f),
+            slateDark, specular = 0.35f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(9.5f, 4.9f, -71.8f, sx = 4.8f, sy = 0.45f, sz = 0.22f),
+            goldMat, specular = 0.85f, emission = 0.32f
+        )
+
+        // Iconic Country Landmark centerpiece at (0f, -80.5f)
+        when (route) {
+            InternationalTrainRoute.PARIS_MILAN -> {
+                // Wrought-iron Eiffel Tower silhouette + warm glowing beacon
+                val iron = floatArrayOf(0.32f, 0.29f, 0.27f, 1f)
+                for (lx in floatArrayOf(-2.0f, 2.0f)) {
+                    for (lz in floatArrayOf(-1.8f, 1.8f)) {
+                        shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(lx, 2.4f, -80.5f + lz, sx = 0.75f, sy = 4.8f, sz = 0.75f), iron, specular = 0.4f)
+                    }
+                }
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 4.9f, -80.5f, sx = 4.2f, sy = 0.55f, sz = 4.0f), iron, specular = 0.45f)
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(0f, 11.4f, -80.5f, sx = 3.2f, sy = 12.6f, sz = 3.2f), iron, specular = 0.5f)
+                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(0f, 17.8f, -80.5f, sx = 0.65f, sy = 0.65f, sz = 0.65f), warmGlow, specular = 0.9f, emission = 0.75f + sin(timeSec * 2.5f) * 0.2f)
+            }
+            InternationalTrainRoute.VIENNA_BUDAPEST -> {
+                // Vienna State Opera neo-classical colonnade & golden winged roof
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 3.0f, -80.5f, sx = 10.6f, sy = 6.0f, sz = 5.6f), creamStone, specular = 0.22f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 6.4f, -80.5f, sx = 11.2f, sy = 0.9f, sz = 6.0f), floatArrayOf(0.24f, 0.46f, 0.42f, 1f), specular = 0.3f)
+                for (px in -4..4 step 2) {
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(px.toFloat(), 2.4f, -77.5f, sx = 0.42f, sy = 4.8f, sz = 0.42f), whiteMat, specular = 0.35f)
+                }
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 7.2f, -77.8f, sx = 4.4f, sy = 0.8f, sz = 0.4f), goldMat, specular = 0.8f, emission = 0.25f)
+            }
+            InternationalTrainRoute.SOFIA_BUCHAREST -> {
+                // Aleksandr Nevski golden-domed cathedral + Balkan triumphal arch
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 2.8f, -80.5f, sx = 8.4f, sy = 5.6f, sz = 6.2f), creamStone, specular = 0.18f)
+                shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(0f, 6.8f, -80.5f, sx = 4.2f, sy = 3.8f, sz = 4.2f), goldMat, specular = 0.85f, emission = 0.22f)
+                for (sx in floatArrayOf(-3.2f, 3.2f)) {
+                    shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(sx, 5.4f, -79.2f, sx = 2.0f, sy = 2.0f, sz = 2.0f), floatArrayOf(0.32f, 0.52f, 0.44f, 1f), specular = 0.4f)
+                }
+            }
+            InternationalTrainRoute.TBILISI_BAKU -> {
+                // Narikala cliff fortress + carved Tbilisi wooden balcony pavilion
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(0f, 2.6f, -80.8f, sx = 9.2f, sy = 5.2f, sz = 5.0f), floatArrayOf(0.68f, 0.58f, 0.46f, 1f), specular = 0.12f)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(-3.8f, 4.2f, -79.2f, sx = 1.8f, sy = 8.4f, sz = 1.8f), floatArrayOf(0.64f, 0.52f, 0.40f, 1f), specular = 0.15f)
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(-3.8f, 8.9f, -79.2f, sx = 2.1f, sy = 1.6f, sz = 2.1f), floatArrayOf(0.68f, 0.28f, 0.22f, 1f), specular = 0.25f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(2.8f, 3.4f, -78.2f, sx = 3.8f, sy = 0.35f, sz = 1.4f), floatArrayOf(0.24f, 0.58f, 0.64f, 1f), specular = 0.3f)
+            }
         }
     }
 

@@ -973,6 +973,7 @@ class LocalInkDreamsRepository(
                 posX = (fields["posX"] as? Number)?.toDouble() ?: current.posX,
                 posZ = (fields["posZ"] as? Number)?.toDouble() ?: current.posZ,
                 facing = (fields["facing"] as? Number)?.toDouble() ?: current.facing,
+                visitedCountries = (fields["visitedCountries"] as? String)?.take(400) ?: current.visitedCountries,
                 lastSeenMs = now,
                 updatedAtMs = now
             )
@@ -1034,6 +1035,7 @@ class LocalInkDreamsRepository(
                 revisionNote = (fields["revisionNote"] as? String)?.take(400) ?: current.revisionNote,
                 signingEventDone = (fields["signingEventDone"] as? Boolean) ?: current.signingEventDone,
                 pendingRoyalty = (fields["pendingRoyalty"] as? Number)?.toInt()?.coerceAtLeast(0) ?: current.pendingRoyalty,
+                translatedLanguages = (fields["translatedLanguages"] as? String)?.take(300) ?: current.translatedLanguages,
                 updatedAtMs = now
             )
             dao.upsertManuscript(updated)

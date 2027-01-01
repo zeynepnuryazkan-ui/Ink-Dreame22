@@ -23,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         InventoryItemEntity::class,
         SavedCharacterEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class InkDreamsDatabase : RoomDatabase() {
@@ -94,6 +94,13 @@ abstract class InkDreamsDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE player_profiles ADD COLUMN visitedCountries TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE manuscripts ADD COLUMN translatedLanguages TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): InkDreamsDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -101,7 +108,7 @@ abstract class InkDreamsDatabase : RoomDatabase() {
                     InkDreamsDatabase::class.java,
                     "ink_and_dreams_local.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

@@ -97,6 +97,7 @@ data class PlayerProfileEntity(
     val homeWallStyle: String,
     val homeTier: Int,
     val appearanceJson: String = "",
+    val visitedCountries: String = "",
     val lastSeenMs: Long,
     val createdAtMs: Long,
     val updatedAtMs: Long
@@ -152,6 +153,7 @@ data class PlayerProfileEntity(
         homeWallStyle = homeWallStyle,
         homeTier = homeTier,
         appearanceJson = appearanceJson,
+        visitedCountries = visitedCountries,
         lastSeenMs = lastSeenMs,
         createdAtMs = createdAtMs,
         updatedAtMs = updatedAtMs
@@ -208,6 +210,7 @@ fun PlayerProfile.toEntity(now: Long = System.currentTimeMillis()): PlayerProfil
     homeWallStyle = homeWallStyle.ifBlank { HomeWallStyle.WARM_PLASTER.name },
     homeTier = homeTier.coerceIn(1, 5),
     appearanceJson = appearanceJson.take(2500),
+    visitedCountries = visitedCountries.take(400),
     lastSeenMs = if (lastSeenMs > 0L) lastSeenMs else now,
     createdAtMs = if (createdAtMs > 0L) createdAtMs else now,
     updatedAtMs = now
@@ -426,6 +429,7 @@ data class ManuscriptEntity(
     val revisionNote: String = "",
     val signingEventDone: Boolean = false,
     val pendingRoyalty: Int = 0,
+    val translatedLanguages: String = "",
     val createdAtMs: Long,
     val updatedAtMs: Long
 ) {
@@ -461,6 +465,7 @@ data class ManuscriptEntity(
         revisionNote = revisionNote,
         signingEventDone = signingEventDone,
         pendingRoyalty = pendingRoyalty,
+        translatedLanguages = translatedLanguages,
         createdAtMs = createdAtMs,
         updatedAtMs = updatedAtMs
     )
@@ -499,6 +504,7 @@ fun Manuscript.toEntity(docId: String, uid: String, now: Long = System.currentTi
         revisionNote = revisionNote.take(400),
         signingEventDone = signingEventDone,
         pendingRoyalty = pendingRoyalty.coerceAtLeast(0),
+        translatedLanguages = translatedLanguages.take(300),
         createdAtMs = if (createdAtMs > 0L) createdAtMs else now,
         updatedAtMs = now
     )
