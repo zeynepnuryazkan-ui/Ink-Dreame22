@@ -12,10 +12,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -85,8 +87,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -271,7 +282,155 @@ fun GameWorldScreen(
         dockedFerryRoute = dockedFerryRoute
     )
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val focusRequester = remember { FocusRequester() }
+    val heldMoveKeys = remember { mutableStateListOf<Key>() }
+
+    fun syncKeyboardMovement() {
+        var dx = 0f
+        var dy = 0f
+        if (Key.A in heldMoveKeys || Key.DirectionLeft in heldMoveKeys) dx -= 1f
+        if (Key.D in heldMoveKeys || Key.DirectionRight in heldMoveKeys) dx += 1f
+        if (Key.W in heldMoveKeys || Key.DirectionUp in heldMoveKeys) dy -= 1f
+        if (Key.S in heldMoveKeys || Key.DirectionDown in heldMoveKeys) dy += 1f
+
+        if (activeVehicleSession != null) {
+            val throttle = -dy
+            val steer = dx
+            viewModel.setDriveControls(throttle, steer)
+        } else {
+            val len = hypot(dx, dy)
+            if (len > 1f) {
+                viewModel.setJoystick(dx / len, dy / len)
+            } else {
+                viewModel.setJoystick(dx, dy)
+            }
+        }
+    }
+
+    LaunchedEffect(activePanel) {
+        if (activePanel == ActivePanel.NONE) {
+            runCatching { focusRequester.requestFocus() }
+        } else {
+            heldMoveKeys.clear()
+            viewModel.setJoystick(0f, 0f)
+            if (activeVehicleSession != null) {
+                viewModel.setDriveControls(0f, 0f)
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .focusRequester(focusRequester)
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                val key = ev.key
+                if (ev.type == KeyEventType.KeyDown) {
+                    if (key == Key.Escape) {
+                        when {
+                            activePanel != ActivePanel.NONE -> viewModel.closePanel()
+                            worldTapTarget != null -> viewModel.dismissTapTarget()
+                            activeDrawer != HudDrawerTab.NONE -> viewModel.closeDrawer()
+                            isSleeping -> viewModel.wakeUp()
+                            activeVehicleSession != null -> viewModel.exitVehicle()
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+
+                    // Never hijack letter/movement keys while an overlay panel or text input is open
+                    if (activePanel != ActivePanel.NONE) {
+                        return@onPreviewKeyEvent false
+                    }
+
+                    when (key) {
+                        Key.W, Key.A, Key.S, Key.D,
+                        Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight -> {
+                            if (key !in heldMoveKeys) heldMoveKeys.add(key)
+                            syncKeyboardMovement()
+                            true
+                        }
+                        Key.ShiftLeft, Key.ShiftRight -> {
+                            if (!isSprinting) viewModel.toggleSprint()
+                            true
+                        }
+                        Key.Q -> {
+                            viewModel.rotateCamera(-0.28f)
+                            true
+                        }
+                        Key.E -> {
+                            viewModel.rotateCamera(0.28f)
+                            true
+                        }
+                        Key.Equals, Key.Plus, Key.NumPadAdd -> {
+                            viewModel.adjustZoom(0.22f)
+                            true
+                        }
+                        Key.Minus, Key.NumPadSubtract -> {
+                            viewModel.adjustZoom(-0.22f)
+                            true
+                        }
+                        Key.C -> {
+                            viewModel.cycleCameraMode()
+                            true
+                        }
+                        Key.V -> {
+                            viewModel.cycleWallVisibility()
+                            true
+                        }
+                        Key.M -> {
+                            viewModel.openPanel(ActivePanel.WORLD_MAP)
+                            true
+                        }
+                        Key.T -> {
+                            viewModel.openTrainTicketOffice()
+                            true
+                        }
+                        Key.N -> {
+                            viewModel.openTravelNotebook()
+                            true
+                        }
+                        Key.H -> {
+                            if (activeVehicleSession != null) {
+                                viewModel.honkOrWhistle()
+                                true
+                            } else false
+                        }
+                        Key.L -> {
+                            if (activeVehicleSession != null) {
+                                viewModel.toggleHeadlights()
+                                true
+                            } else false
+                        }
+                        Key.F -> {
+                            if (activeVehicleSession != null) {
+                                viewModel.exitVehicle()
+                                true
+                            } else false
+                        }
+                        else -> false
+                    }
+                } else if (ev.type == KeyEventType.KeyUp) {
+                    when (key) {
+                        Key.W, Key.A, Key.S, Key.D,
+                        Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight -> {
+                            heldMoveKeys.remove(key)
+                            syncKeyboardMovement()
+                            activePanel == ActivePanel.NONE
+                        }
+                        Key.ShiftLeft, Key.ShiftRight -> {
+                            if (isSprinting) viewModel.toggleSprint()
+                            activePanel == ActivePanel.NONE
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
+    ) {
+        val isWideLandscape = maxWidth >= 700.dp && maxWidth > maxHeight
+
         // True OpenGL ES 2.0 3D World Engine with 360° camera orbit, pinch zoom, and 3D raycasting
         SimsGLSurfaceView(
             snapshot = renderSnapshot,
@@ -731,11 +890,31 @@ fun GameWorldScreen(
                             verticalAlignment = Alignment.Bottom
                         ) {
                             VirtualJoystick(onMove = viewModel::setJoystick)
-                            vehiclePrompt?.let { prompt ->
-                                VehicleProximityPill(
-                                    prompt = prompt,
-                                    onBoard = viewModel::boardVehicleById
-                                )
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                vehiclePrompt?.let { prompt ->
+                                    VehicleProximityPill(
+                                        prompt = prompt,
+                                        onBoard = viewModel::boardVehicleById
+                                    )
+                                }
+                                if (isWideLandscape && !isBuildMode) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = InkNavyDeep.copy(alpha = 0.72f),
+                                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.45f)),
+                                        modifier = Modifier.testTag("pc_keyboard_hints_pill")
+                                    ) {
+                                        Text(
+                                            text = "PC: WASD/Ok: Yürü • Shift: Koş • Q/E: Kamera • Tekerlek: Zoom • M: Harita",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ParchmentLight.copy(alpha = 0.9f),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {

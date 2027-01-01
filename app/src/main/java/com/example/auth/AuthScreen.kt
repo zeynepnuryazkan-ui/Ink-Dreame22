@@ -12,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -329,11 +330,12 @@ fun AuthScreen(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(InkNavyDeep)
     ) {
+        val isWideLandscape = maxWidth >= 720.dp && maxWidth > maxHeight
         // Hero Background Artwork
         AsyncImage(
             model = R.drawable.img_moda_auth_hero_1798635457269,
@@ -360,19 +362,12 @@ fun AuthScreen(
                 )
         )
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 18.dp)
-                .widthIn(max = 480.dp)
-                .align(Alignment.Center),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+        val authBrandSection: @Composable (Modifier) -> Unit = { mod ->
+            Column(
+                modifier = mod,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
             // Header Pill
             Surface(
                 shape = RoundedCornerShape(50),
@@ -440,8 +435,15 @@ fun AuthScreen(
                     }
                 )
             }
+            }
+        }
 
-            // Main In-Game Auth Card
+        val authCardSection: @Composable (Modifier) -> Unit = { mod ->
+            Column(
+                modifier = mod,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = InkNavyDeep.copy(alpha = 0.94f),
@@ -886,6 +888,49 @@ fun AuthScreen(
                     )
                 }
             )
+            }
+        }
+
+        if (isWideLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .imePadding()
+                    .padding(horizontal = 36.dp, vertical = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                authBrandSection(
+                    Modifier
+                        .weight(1f)
+                        .widthIn(max = 460.dp)
+                )
+                authCardSection(
+                    Modifier
+                        .weight(1f)
+                        .widthIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState())
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .widthIn(max = 480.dp)
+                    .align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                authBrandSection(Modifier.fillMaxWidth())
+                authCardSection(Modifier.fillMaxWidth())
+            }
         }
 
         if (showForgotPasswordDialog) {

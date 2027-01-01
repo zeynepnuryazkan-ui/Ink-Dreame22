@@ -6,10 +6,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -239,20 +241,8 @@ fun CharacterCreatorScreen(
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ParchmentLight)
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Real OpenGL ES 3D Sims 4 Character Studio Viewport (360° orbit + pitch + pinch zoom + animations)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(310.dp)
-        ) {
+    val viewportSection: @Composable (Modifier, Boolean) -> Unit = { boxModifier, isWide ->
+        Box(modifier = boxModifier) {
             CharacterCreatorGLView(
                 appearance = appear,
                 cameraPreset = cameraPreset,
@@ -296,7 +286,7 @@ fun CharacterCreatorScreen(
                         color = InkNavy
                     )
                     Text(
-                        text = "Sürükle: 360° • İki parmak: Yakınlaştır",
+                        text = if (isWide) "Sürükle: 360° • Fare tekerleği: Yakınlaştır" else "Sürükle: 360° • İki parmak: Yakınlaştır",
                         style = MaterialTheme.typography.labelSmall,
                         color = InkNavy.copy(alpha = 0.78f)
                     )
@@ -332,8 +322,9 @@ fun CharacterCreatorScreen(
                 }
             }
         }
+    }
 
-        // Camera Angle Presets + Live Pose Animation strip cleanly below 3D viewport
+    val presetAndPoseStrip: @Composable () -> Unit = {
         Surface(
             color = ParchmentWarm,
             modifier = Modifier.fillMaxWidth()
@@ -405,8 +396,9 @@ fun CharacterCreatorScreen(
                 }
             }
         }
+    }
 
-        // Studio Category Tabs
+    val studioTabsBar: @Composable () -> Unit = {
         PrimaryScrollableTabRow(
             selectedTabIndex = selectedTab.ordinal,
             containerColor = ParchmentWarm,
@@ -442,11 +434,11 @@ fun CharacterCreatorScreen(
                 )
             }
         }
+    }
 
-        // Scrollable Category Editor Body
+    val editorScrollBody: @Composable (Modifier) -> Unit = { bodyModifier ->
         Column(
-            modifier = Modifier
-                .weight(1f)
+            modifier = bodyModifier
                 .fillMaxWidth()
                 .widthIn(max = 640.dp)
                 .verticalScroll(rememberScrollState())
@@ -747,8 +739,9 @@ fun CharacterCreatorScreen(
                 )
             }
         }
+    }
 
-        // Bottom CTA Bar
+    val bottomCtaBar: @Composable () -> Unit = {
         Surface(
             color = ParchmentWarm,
             shadowElevation = 6.dp,
@@ -801,6 +794,50 @@ fun CharacterCreatorScreen(
                         Icon(Icons.Rounded.ChevronRight, contentDescription = null)
                     }
                 }
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ParchmentLight)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+    ) {
+        val isWideLandscape = maxWidth >= 700.dp && maxWidth > maxHeight
+        if (isWideLandscape) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .weight(0.52f)
+                        .fillMaxHeight()
+                ) {
+                    viewportSection(Modifier.weight(1f).fillMaxWidth(), true)
+                    presetAndPoseStrip()
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(0.48f)
+                        .fillMaxHeight()
+                        .background(ParchmentLight),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    studioTabsBar()
+                    editorScrollBody(Modifier.weight(1f))
+                    bottomCtaBar()
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                viewportSection(Modifier.fillMaxWidth().height(310.dp), false)
+                presetAndPoseStrip()
+                studioTabsBar()
+                editorScrollBody(Modifier.weight(1f))
+                bottomCtaBar()
             }
         }
     }

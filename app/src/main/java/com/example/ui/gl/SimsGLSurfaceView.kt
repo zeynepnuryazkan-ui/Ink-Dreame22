@@ -96,6 +96,16 @@ fun SimsGLSurfaceView(
                 gestureDetector.onTouchEvent(event)
                 true
             }
+            glView.setOnGenericMotionListener { _, event ->
+                if (event.action == MotionEvent.ACTION_SCROLL) {
+                    val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                    if (vScroll != 0f) {
+                        latestZoom.value(if (vScroll > 0f) 1.12f else 0.89f)
+                        return@setOnGenericMotionListener true
+                    }
+                }
+                false
+            }
             glView
         },
         update = {

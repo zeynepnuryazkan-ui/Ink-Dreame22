@@ -251,6 +251,19 @@ fun CharacterCreatorGLView(
                     }
                     true
                 }
+                setOnGenericMotionListener { _, ev ->
+                    if (ev.action == MotionEvent.ACTION_SCROLL) {
+                        val vScroll = ev.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                        if (vScroll != 0f) {
+                            val factor = if (vScroll > 0f) 1.12f else 0.89f
+                            val nextZoom = (renderer.cameraZoom * factor).coerceIn(0.65f, 2.75f)
+                            renderer.cameraZoom = nextZoom
+                            onZoomChanged(nextZoom)
+                            return@setOnGenericMotionListener true
+                        }
+                    }
+                    false
+                }
             }.also { glViewHolder[0] = it }
         },
         update = {
