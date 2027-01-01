@@ -113,6 +113,7 @@ import com.example.ui.hud.VehicleProximityPill
 import com.example.ui.panels.BuildBuyDock
 import com.example.ui.panels.CinemaSheet
 import com.example.ui.panels.CourthouseSheet
+import com.example.ui.panels.DockedFerryDistrictHud
 import com.example.ui.panels.DockedForeignPlazaHud
 import com.example.ui.panels.ForeignPublisherSheet
 import com.example.ui.panels.HospitalSheet
@@ -202,6 +203,7 @@ fun GameWorldScreen(
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val activeVehicleSession by viewModel.activeVehicleSession.collectAsStateWithLifecycle()
     val dockedForeignRoute by viewModel.dockedForeignRoute.collectAsStateWithLifecycle()
+    val dockedFerryRoute by viewModel.dockedFerryRoute.collectAsStateWithLifecycle()
     val vehiclePrompt by viewModel.vehiclePrompt.collectAsStateWithLifecycle()
     val courthouseSession by viewModel.courthouseSession.collectAsStateWithLifecycle()
     val visualNovelState by viewModel.visualNovelState.collectAsStateWithLifecycle()
@@ -261,7 +263,8 @@ fun GameWorldScreen(
         trainRoute = activeVehicleSession?.trainRoute,
         trainPhase = activeVehicleSession?.trainPhase,
         trainDiningServed = activeVehicleSession?.diningCarEnjoyed == true,
-        dockedForeignRoute = dockedForeignRoute
+        dockedForeignRoute = dockedForeignRoute,
+        dockedFerryRoute = dockedFerryRoute
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -317,7 +320,7 @@ fun GameWorldScreen(
                                 }
                             }
 
-                            if (dockedForeignRoute == null) {
+                            if (dockedForeignRoute == null && dockedFerryRoute == null) {
                                 Surface(
                                     onClick = viewModel::openTrainTicketOffice,
                                     shape = RoundedCornerShape(50),
@@ -630,9 +633,10 @@ fun GameWorldScreen(
                     onSelectFerrySeatArea = viewModel::selectFerrySeatArea,
                     onStartFerryNow = viewModel::startFerryVoyageNow,
                     onEnjoyTeaSimit = viewModel::enjoyFerryTeaAndSimit,
-                    onExploreRemoteLandmark = viewModel::exploreRemoteFerryLandmark,
-                    onOpenRemotePublisher = viewModel::openRemoteFerryPublisher,
-                    onWriteAtRemoteCafe = viewModel::writeAtRemoteFerryCafe,
+                    onExploreRemoteLandmark = { viewModel.exploreRemoteFerryLandmark() },
+                    onOpenRemotePublisher = { viewModel.openRemoteFerryPublisher() },
+                    onWriteAtRemoteCafe = { viewModel.writeAtRemoteFerryCafe() },
+                    onDisembarkFerry = viewModel::disembarkOntoFerryDistrict,
                     onSelectTrainCarArea = viewModel::selectTrainCarArea,
                     onStartTrainNow = viewModel::startTrainVoyageNow,
                     onEnjoyTrainDiningCar = viewModel::enjoyTrainDiningCar,
@@ -684,6 +688,15 @@ fun GameWorldScreen(
                                 onWriteCafe = { viewModel.writeAtForeignCityCafe(foreignRoute) },
                                 onOpenPublisher = viewModel::openForeignPublisherPanel,
                                 onBoardReturnTrain = { viewModel.reboardTrainForReturn(foreignRoute) }
+                            )
+                        }
+                        dockedFerryRoute?.let { ferryRoute ->
+                            DockedFerryDistrictHud(
+                                route = ferryRoute,
+                                onExplore = { viewModel.exploreRemoteFerryLandmark(ferryRoute) },
+                                onWriteCafe = { viewModel.writeAtRemoteFerryCafe(ferryRoute) },
+                                onOpenPublisher = { viewModel.openRemoteFerryPublisher(ferryRoute) },
+                                onBoardReturnFerry = { viewModel.reboardFerryForReturn(ferryRoute) }
                             )
                         }
                         Row(

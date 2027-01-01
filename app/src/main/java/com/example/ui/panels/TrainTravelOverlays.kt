@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Handshake
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.FerryRoute
 import com.example.data.model.InternationalTrainRoute
 import com.example.data.model.Manuscript
 import com.example.data.model.PlayerProfile
@@ -701,6 +703,93 @@ fun DockedForeignPlazaHud(
                     contentColor = ParchmentLight,
                     testTag = "plaza_return_train_button",
                     onClick = onBoardReturnTrain
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun DockedFerryDistrictHud(
+    route: FerryRoute,
+    onExplore: () -> Unit,
+    onWriteCafe: () -> Unit,
+    onOpenPublisher: () -> Unit,
+    onBoardReturnFerry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = InkNavyDeep.copy(alpha = 0.94f),
+        border = BorderStroke(1.3.dp, BrassGold),
+        shadowElevation = 10.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .testTag("docked_ferry_district_hud")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${route.destinationPier} · ${route.districtTitle}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = ParchmentLight,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${route.landmarkName} · Yürüyerek 3D kıyıyı keşfet",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BrassGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PlazaActionChip(
+                    icon = Icons.Rounded.Explore,
+                    label = "Turistik Gezi",
+                    containerColor = BrassGold,
+                    contentColor = InkNavyDeep,
+                    testTag = "ferry_shore_explore_button",
+                    onClick = onExplore
+                )
+                PlazaActionChip(
+                    icon = Icons.Rounded.AutoStories,
+                    label = route.publisherHouseName,
+                    containerColor = ModaSage,
+                    contentColor = InkNavyDeep,
+                    testTag = "ferry_shore_publisher_button",
+                    onClick = onOpenPublisher
+                )
+                PlazaActionChip(
+                    icon = Icons.Rounded.Edit,
+                    label = "Sahil Kafesi",
+                    containerColor = MarmaraTeal,
+                    contentColor = ParchmentLight,
+                    testTag = "ferry_shore_cafe_button",
+                    onClick = onWriteCafe
+                )
+                PlazaActionChip(
+                    icon = Icons.Rounded.DirectionsBoat,
+                    label = "Vapura Dön (Moda)",
+                    containerColor = Terracotta,
+                    contentColor = ParchmentLight,
+                    testTag = "ferry_shore_return_button",
+                    onClick = onBoardReturnFerry
                 )
             }
         }

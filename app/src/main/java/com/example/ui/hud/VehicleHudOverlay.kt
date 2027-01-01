@@ -150,6 +150,7 @@ fun ActiveVehicleHud(
     onExploreRemoteLandmark: () -> Unit = {},
     onOpenRemotePublisher: () -> Unit = {},
     onWriteAtRemoteCafe: () -> Unit = {},
+    onDisembarkFerry: () -> Unit = {},
     onSelectTrainCarArea: (TrainCarArea) -> Unit = {},
     onStartTrainNow: () -> Unit = {},
     onEnjoyTrainDiningCar: () -> Unit = {},
@@ -173,6 +174,7 @@ fun ActiveVehicleHud(
                 onExploreRemoteLandmark = onExploreRemoteLandmark,
                 onOpenRemotePublisher = onOpenRemotePublisher,
                 onWriteAtRemoteCafe = onWriteAtRemoteCafe,
+                onDisembarkFerry = onDisembarkFerry,
                 onExit = onExitVehicle,
                 modifier = modifier
             )
@@ -464,6 +466,7 @@ private fun FerryDeckHud(
     onExploreRemoteLandmark: () -> Unit = {},
     onOpenRemotePublisher: () -> Unit = {},
     onWriteAtRemoteCafe: () -> Unit = {},
+    onDisembarkFerry: () -> Unit = {},
     onExit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -638,6 +641,14 @@ private fun FerryDeckHud(
                                 testTag = "ferry_write_remote_cafe_button",
                                 onClick = onWriteAtRemoteCafe
                             )
+                            DriveTogglePill(
+                                icon = Icons.Rounded.Public,
+                                label = "Rıhtıma İn (3D Gez)",
+                                active = true,
+                                activeColor = Terracotta,
+                                testTag = "ferry_disembark_remote_button",
+                                onClick = onDisembarkFerry
+                            )
                         }
                     }
                 }
@@ -693,7 +704,7 @@ private fun FerryDeckHud(
                 }
                 DriveTogglePill(
                     icon = Icons.Rounded.ExitToApp,
-                    label = "İskelede İn",
+                    label = if (phase == FerryPhase.DOCKED_REMOTE) "Rıhtıma İn" else "İskelede İn",
                     active = true,
                     activeColor = Terracotta,
                     testTag = "ferry_exit_button",
